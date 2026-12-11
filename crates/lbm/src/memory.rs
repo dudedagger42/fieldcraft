@@ -94,12 +94,31 @@ pub const DEVICE_ZONE_WORDS: usize = 20;
 /// Lanes per parallel GPU workgroup. The device's tree reductions require a power of two.
 pub const DEVICE_WORKGROUP_SIZE: u32 = 256;
 const _: () = assert!(DEVICE_WORKGROUP_SIZE.is_power_of_two());
+/// The workgroup sizes the GPU backend can be asked for (`FIELDCRAFT_LBM_GPU_WG`, or the backend's options).
+pub const DEVICE_WORKGROUP_SIZES: [u32; 4] = [64, 128, 256, 512];
+
+/// The workgroup size named by `text` (one of [`DEVICE_WORKGROUP_SIZES`]).
+pub fn parse_workgroup_size(text: &str) -> Result<u32, String> {
+    let size: u32 = text.trim().parse().map_err(|_| format!("`{text}` is not a workgroup size; use one of {DEVICE_WORKGROUP_SIZES:?}"))?;
+    if DEVICE_WORKGROUP_SIZES.contains(&size) { Ok(size) } else { Err(format!("workgroup size {size} is not supported; use one of {DEVICE_WORKGROUP_SIZES:?}")) }
+}
+
+/// The workgroup size `FIELDCRAFT_LBM_GPU_WG` asks for: [`DEVICE_WORKGROUP_SIZE`] when it is unset. A bad value is an error.
+pub fn workgroup_size_from_env() -> Result<u32, String> {
+    match std::env::var("FIELDCRAFT_LBM_GPU_WG") {
+        Ok(text) => parse_workgroup_size(&text).map_err(|e| format!("FIELDCRAFT_LBM_GPU_WG: {e}")),
+        Err(_) => Ok(DEVICE_WORKGROUP_SIZE),
+    }
+}
 
 /// Per cell with fans or porous zones, in the GPU flags buffer: its zone, and at most one entry
 /// in a fan's cell list (lbm-gpu/zones.rs).
 const DEVICE_ZONE_CELL: u64 = 2 * F32;
 /// Bound the padding of one fan's cell list by one workgroup.
-const DEVICE_FAN_PADDING: u64 = DEVICE_WORKGROUP_SIZE as u64;
+/// (The estimate follows `FIELDCRAFT_LBM_GPU_WG`; a bad value counts as the default here, and the backend refuses it.)
+fn device_fan_padding() -> u64 {
+    u64::from(workgroup_size_from_env().unwrap_or(DEVICE_WORKGROUP_SIZE))
+}
 
 /// The fewest bytes a cell takes on the host (a GPU run of a flow without heat while it is
 /// prepared): what bounds the cells a machine's memory can hold.
@@ -205,7 +224,7 @@ impl Shape {
             // Headers, curves, and per fan its table entry, its list's padding and its slots of
             // the partial sums.
             zone_data: ((domain.fans.len() + domain.porous.len() + domain.actuator_disks.len()) as u64 * DEVICE_ZONE_WORDS as u64
-                + domain.fans.iter().map(|f| 2 * f.curve.len() as u64 + 2 + DEVICE_FAN_PADDING).sum::<u64>())
+                + domain.fans.iter().map(|f| 2 * f.curve.len() as u64 + 2 + device_fan_padding()).sum::<u64>())
                 * F32,
             conducting: thermal.is_some_and(|t| !t.solids.is_empty()),
             open_faces: fieldcraft_model::BoxFace::ALL.map(|f| is_open(domain.faces.get(f))),

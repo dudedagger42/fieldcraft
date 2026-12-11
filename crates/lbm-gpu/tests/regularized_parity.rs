@@ -82,7 +82,7 @@ fn procedure(collision: Collision, end_time: f64, dt: f64) -> Procedure {
 
 /// The device flow of `cpu`, or `None` when no GPU is present and none is required.
 fn open_gpu(cpu: &Flow, policy: Policy, streaming: Streaming) -> Option<GpuFlow> {
-    match GpuFlow::with_options(cpu, policy, Options { streaming, profile: false }) {
+    match GpuFlow::with_options(cpu, policy, Options { streaming, profile: false, ..Options::default() }) {
         Ok(g) => Some(g),
         Err(e) if gpu_required() => panic!("a GPU is required: {e}"),
         Err(e) if e.to_string().contains("no GPU device") => {

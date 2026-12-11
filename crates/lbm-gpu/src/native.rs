@@ -8,7 +8,6 @@ use fieldcraft_gpu::compute::{self, ComputeDevice, Request, bytes_f32, bytes_u32
 use fieldcraft_gpu::select::{self, Policy};
 use fieldcraft_lbm::backend::{Backend, Fields};
 use fieldcraft_lbm::lattice::{C, Q, W};
-use fieldcraft_lbm::memory::DEVICE_WORKGROUP_SIZE as WG;
 use fieldcraft_lbm::outlet::UNKNOWN;
 use fieldcraft_lbm::setup::MAX_LATTICE_SPEED;
 use fieldcraft_lbm::{Error, Flow, Group, Result, Rule, Target};
@@ -111,8 +110,8 @@ fn reserved<T>(len: usize, what: &str) -> Result<Vec<T>> {
 }
 
 /// Workgroup counts (x, y) covering `count` items.
-fn groups(count: usize) -> Result<(u32, u32)> {
-    compute::groups_for_items(count, WG as usize).map_err(|e| Error::Limit(e.to_string()))
+fn groups_of(count: usize, wg: u32) -> Result<(u32, u32)> {
+    compute::groups_for_items(count, wg as usize).map_err(|e| Error::Limit(e.to_string()))
 }
 
 /// Register this backend with `fieldcraft_lbm` (an application does this once at start), so
@@ -155,6 +154,18 @@ pub struct Options {
     /// Time every kernel with timestamp queries ([`GpuFlow::kernel_times`]). Each dispatch then
     /// gets its own pass and every chunk waits for its timestamps: for measurements, not solves.
     pub profile: bool,
+    /// Invocations per workgroup, one of `fieldcraft_lbm::memory::DEVICE_WORKGROUP_SIZES`. `None` takes
+    /// `FIELDCRAFT_LBM_GPU_WG`, else 256. Results do not depend on it (the sizes are for tuning).
+    pub workgroup: Option<u32>,
+}
+
+/// The workgroup size `options` and the environment ask for.
+fn requested_workgroup(options: Options) -> Result<u32> {
+    match options.workgroup {
+        Some(size) => fieldcraft_lbm::memory::parse_workgroup_size(&size.to_string()),
+        None => fieldcraft_lbm::memory::workgroup_size_from_env(),
+    }
+    .map_err(Error::Invalid)
 }
 
 /// A prepared flow on the device.
@@ -177,6 +188,10 @@ pub struct GpuFlow {
     /// The steps over which the velocity faces rise from the initial field (0: none).
     inlet_ramp_steps: u64,
     aa: bool,
+    /// Invocations per workgroup.
+    wg: u32,
+    /// The population buffer (the first of the pair; the only one in place).
+    population_buffer: wgpu::Buffer,
     adapter: String,
     /// The kernels, shared with every flow on this device that uses the same variant.
     kernels: Arc<Kernels>,
@@ -584,6 +599,8 @@ fn reflection() -> Result<&'static compute::Reflection> {
 /// The override constants a flow's kernels are compiled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Variant {
+    /// Invocations per workgroup (`WG`).
+    wg: u32,
     aa: bool,
     inlets: bool,
     regularized: bool,
@@ -628,7 +645,7 @@ type Kernels = HashMap<String, Kernel>;
 fn pipeline_constants(variant: Variant) -> Vec<(&'static str, f64)> {
     let fieldcraft_lbm::sa_law::Factors { p: [p1, p2], q: [q1, q2], a: [a1, a2], b: [b1, b2] } = fieldcraft_lbm::sa_law::factors();
     vec![
-        ("WG", f64::from(WG)),
+        ("WG", f64::from(variant.wg)),
         ("KIND_PULL", f64::from(KIND_PULL)),
         ("KIND_BOUNCE", f64::from(KIND_BOUNCE)),
         ("KIND_REFLECT", f64::from(KIND_REFLECT)),
@@ -823,7 +840,9 @@ impl GpuFlow {
         for (cell, flag) in fluid_u32.iter_mut().enumerate() {
             *flag = u32::from(flow.is_fluid(cell));
         }
-        let zones = crate::zones::append(flow, &mut fluid_u32)?;
+        let wg = requested_workgroup(options)?;
+        let groups = |count: usize| groups_of(count, wg);
+        let zones = crate::zones::append(flow, &mut fluid_u32, wg as usize)?;
         if sa_faces.is_some() && zones.zones > 0 {
             return Err(Error::Invalid(
                 "not supported yet: the Spalart–Allmaras model on the GPU with fans or porous zones; solve on the CPU (`backend: \"cpu\"`)".into(),
@@ -856,9 +875,16 @@ impl GpuFlow {
         if !adapter.features().contains(features) {
             return Err(gpu_error("profiling needs timestamp queries, which this adapter does not offer"));
         }
+        let limits = adapter.limits();
+        if wg > limits.max_compute_invocations_per_workgroup || wg > limits.max_compute_workgroup_size_x {
+            return Err(Error::Limit(format!(
+                "this GPU runs at most {} invocations per workgroup ({} along x), not {wg}: choose a smaller FIELDCRAFT_LBM_GPU_WG",
+                limits.max_compute_invocations_per_workgroup, limits.max_compute_workgroup_size_x
+            )));
+        }
         let storage_buffers = reflection()?.storage_buffers;
         compute::check_storage_buffers(info.backend, adapter.limits().max_storage_buffers_per_shader_stage, storage_buffers).map_err(gpu_error)?;
-        let (compute, created) = compute::open(&adapter, Request { features, storage_buffers, workgroup: 0 }).map_err(gpu_error)?;
+        let (compute, created) = compute::open(&adapter, Request { features, storage_buffers, workgroup: wg }).map_err(gpu_error)?;
         let (device, queue) = (compute.device(), compute.queue());
         if let Some(progress) = fieldcraft_model::progress::current()
             && let Some(mut context) = progress.backend_diagnostic()
@@ -1170,7 +1196,7 @@ impl GpuFlow {
         let cells = groups(n)?;
         let links_groups = groups(links.len())?;
         let open_groups = groups(open.len())?;
-        let force_groups = groups((group_count * WG as usize).max(1))?;
+        let force_groups = groups((group_count * wg as usize).max(1))?;
         let partial_count = (cells.0 as usize) * (cells.1 as usize);
         let mut params = Vec::with_capacity(64);
         let u = |v: usize| u32::try_from(v).map_err(|_| Error::Limit("too many cells for the GPU solver".into()));
@@ -1371,6 +1397,7 @@ impl GpuFlow {
         let (kernels, pipeline_seconds) = kernels(
             &compute,
             Variant {
+                wg,
                 aa,
                 inlets,
                 regularized,
@@ -1462,6 +1489,8 @@ impl GpuFlow {
             open_bytes: Vec::with_capacity(16 * open.len()),
             inlet_ramp_steps,
             aa,
+            wg,
+            population_buffer: pops[0].clone(),
             adapter: adapter_name,
             kernels,
             bind,
@@ -1494,7 +1523,7 @@ impl GpuFlow {
             partials,
             partial_count,
             zones,
-            fan_groups: groups(zones.fan_groups as usize * WG as usize)?,
+            fan_groups: groups(zones.fan_groups as usize * wg as usize)?,
             thermal: thermal.map(|_| therm),
             initial_temperature: t0,
             fluid_cells: flow.fluid_cells(),
@@ -1582,6 +1611,19 @@ impl GpuFlow {
     /// The adapter's name.
     pub fn adapter_name(&self) -> &str {
         &self.adapter
+    }
+
+    /// The invocations per workgroup the kernels were compiled for (see [`Options::workgroup`]).
+    pub fn workgroup_size(&self) -> u32 {
+        self.wg
+    }
+
+    /// The population buffer's words as they are on the device: for comparing two runs of one set-up bit for bit
+    /// (the layout depends on the streaming and the step's parity).
+    #[doc(hidden)]
+    pub fn population_words(&self) -> Result<Vec<u32>> {
+        let bytes = self.read(&self.population_buffer, (Q * self.n * 4) as u64)?;
+        Ok(bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect())
     }
 
     /// Whether the populations stream in place (see [`Streaming`]).
@@ -2132,6 +2174,7 @@ mod tests {
             Ok(())
         };
         let plain = Variant {
+            wg: 256,
             aa: false,
             inlets: false,
             regularized: false,
@@ -2190,12 +2233,14 @@ mod tests {
     /// cells' row once overlapped itself and skipped links), and cover its items.
     #[test]
     fn every_dispatch_of_several_rows_is_max_groups_x_wide() {
-        let row = (compute::MAX_GROUPS_X * WG) as usize;
-        let width = WG as usize;
-        for count in [0, 1, width - 1, width, width + 1, row - 1, row, row + 1, 3 * row - 7, 5_120_000, 15_360_000, 190_000_000] {
-            let (gx, gy) = groups(count).unwrap();
-            assert!(gy == 1 || gx == compute::MAX_GROUPS_X, "{count}: {gx} × {gy}");
-            assert!((gx * gy * WG) as usize >= count, "{count}: {gx} × {gy}");
+        for wg in fieldcraft_lbm::memory::DEVICE_WORKGROUP_SIZES {
+            let row = (compute::MAX_GROUPS_X * wg) as usize;
+            let width = wg as usize;
+            for count in [0, 1, width - 1, width, width + 1, row - 1, row, row + 1, 3 * row - 7, 5_120_000, 15_360_000, 190_000_000] {
+                let (gx, gy) = groups_of(count, wg).unwrap();
+                assert!(gy == 1 || gx == compute::MAX_GROUPS_X, "{wg}, {count}: {gx} × {gy}");
+                assert!((gx * gy * wg) as usize >= count, "{wg}, {count}: {gx} × {gy}");
+            }
         }
     }
 }

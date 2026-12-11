@@ -659,3 +659,12 @@ fn a_field_of_three_cells_reads_back() {
         assert_eq!(*y, f64::from(*x as f32), "the device holds the CPU's ν̃ rounded to f32");
     }
 }
+
+/// The workgroup size does not change the Spalart–Allmaras channel with the hybrid collision and the model's wall law
+/// (the gated ν̃ passes, the wall sample and the law's impose pass all take it): populations, fields and ν̃ are the same
+/// bit for bit at 64 and 256 after 200 steps.
+#[test]
+fn the_workgroup_size_does_not_change_the_wall_law_channel() {
+    let (_, flow) = on_node_channel(sa(3.0, Some(WallModel::SpalartAllmarasBounce)), Collision::Hrr, Some(HrrSigma::Value(0.99)), 150.0);
+    workgroup_sizes_agree("SA wall law channel, HRR σ 0.99, 200 steps", &flow, 200);
+}

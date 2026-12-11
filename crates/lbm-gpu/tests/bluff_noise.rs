@@ -132,7 +132,7 @@ fn run(cells_per_d: f64, speed: f64) -> Option<Outcome> {
 
     let policy = Policy::from_env().expect("FIELDCRAFT_GPU names a policy");
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let mut gpu = match GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false }) {
+    let mut gpu = match GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false, ..Options::default() }) {
         Ok(gpu) => gpu,
         Err(e @ Error::NoDevice) if !gpu_required() => {
             println!("skipping: {e}");

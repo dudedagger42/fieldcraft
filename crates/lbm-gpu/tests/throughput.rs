@@ -3,6 +3,8 @@
 //! on the cases of `fieldcraft-lbm`'s throughput test, with both collisions, streaming in place
 //! and with two buffers (what `Streaming::Auto` picks on this device is marked). `FIELDCRAFT_LBM_GPU_PROFILE=1`
 //! adds each kernel's GPU time (timestamp queries; the throughput is then not representative).
+//! `FIELDCRAFT_LBM_GPU_SWEEP=1` runs every case at each workgroup size the backend offers (64 to 512) and prints
+//! the throughput of each, the sizes the device refuses skipped; without it the size is `FIELDCRAFT_LBM_GPU_WG`, else 256.
 
 #[path = "../../lbm/tests/common/mod.rs"]
 mod common;
@@ -96,7 +98,7 @@ fn zone_throughput_and_diagnostic_cost() {
         }
         let m = model(1.0, 0.1, d, step(232.0, 1.0, None));
         let (_, flow) = prepare(&m, &[]);
-        let Some(mut device) = benchmark_gpu(&flow, Options { streaming: Streaming::InPlace, profile: false }) else { return };
+        let Some(mut device) = benchmark_gpu(&flow, Options { streaming: Streaming::InPlace, profile: false, ..Options::default() }) else { return };
         device.advance(32).unwrap();
         let start = std::time::Instant::now();
         device.advance(200).unwrap();
@@ -160,8 +162,22 @@ fn cell_updates_per_second() {
         let Some(auto) = benchmark_gpu(&flow, Options::default()) else { continue };
         let picked = auto.streams_in_place();
         drop(auto);
-        for (streaming, in_place) in [(Streaming::InPlace, true), (Streaming::TwoBuffers, false)] {
-            let Some(mut gpu) = benchmark_gpu(&flow, Options { streaming, profile }) else { continue };
+        let sweep = std::env::var("FIELDCRAFT_LBM_GPU_SWEEP").is_ok_and(|v| v == "1");
+        let sizes: Vec<Option<u32>> = if sweep { fieldcraft_lbm::memory::DEVICE_WORKGROUP_SIZES.map(Some).to_vec() } else { vec![None] };
+        for ((streaming, in_place), workgroup) in [(Streaming::InPlace, true), (Streaming::TwoBuffers, false)].into_iter().flat_map(|s| sizes.iter().map(move |w| (s, *w))) {
+            let options = Options { streaming, profile, workgroup };
+            let gpu = if sweep {
+                match GpuFlow::with_options(&flow, Policy::from_env().expect("FIELDCRAFT_GPU names a policy"), options) {
+                    Err(e @ Error::Limit(_)) => {
+                        println!("{name}, {l}³, {collision:?}, workgroup {}: skipped ({e})", workgroup.unwrap_or(0));
+                        continue;
+                    }
+                    other => admit_gpu(other, gpu_required()).expect("GPU throughput setup failed"),
+                }
+            } else {
+                benchmark_gpu(&flow, options)
+            };
+            let Some(mut gpu) = gpu else { continue };
             // One warm-up chunk, then the timed run: the chunk's steps are one submission.
             gpu.advance(1).unwrap();
             let start = std::time::Instant::now();
@@ -169,8 +185,9 @@ fn cell_updates_per_second() {
             let _ = gpu.mass().unwrap();
             let s = start.elapsed().as_secs_f64();
             println!(
-                "{name}, {l}³, {collision:?} on {}, {}{}: {:.1} M cell updates/s (pipelines {:.2} s)",
+                "{name}, {l}³, {collision:?} on {}, workgroup {}, {}{}: {:.1} M cell updates/s (pipelines {:.2} s)",
                 gpu.adapter_name(),
+                gpu.workgroup_size(),
                 if in_place { "in place" } else { "two buffers" },
                 if in_place == picked { " (auto)" } else { "" },
                 (gpu.fluid_cells() as f64 * steps as f64) / s / 1e6,
@@ -427,7 +444,7 @@ fn les_cost() {
                 (1.0, [0.05 * (k * y).sin() * (k * z).cos(), 0.05 * (k * z).sin() * (k * x).cos(), 0.05 * (k * x).sin() * (k * y).cos()])
             });
             for (streaming, label) in [(Streaming::InPlace, "in place"), (Streaming::TwoBuffers, "two buffers")] {
-                let Some(mut gpu) = benchmark_gpu(&flow, Options { streaming, profile: false }) else { return };
+                let Some(mut gpu) = benchmark_gpu(&flow, Options { streaming, profile: false, ..Options::default() }) else { return };
                 gpu.advance(1).unwrap();
                 let start = std::time::Instant::now();
                 gpu.advance(steps).unwrap();

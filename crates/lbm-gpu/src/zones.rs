@@ -22,7 +22,8 @@ use fieldcraft_lbm::{Error, Flow, Result, ZoneKind};
 
 pub(super) const WORDS: usize = fieldcraft_lbm::memory::DEVICE_ZONE_WORDS;
 
-/// Cells per workgroup (`WG` in lbm.wgsl).
+/// Cells per workgroup by default (`WG` in lbm.wgsl).
+#[cfg(test)]
 pub(super) const WG: usize = fieldcraft_lbm::memory::DEVICE_WORKGROUP_SIZE as usize;
 
 /// A padding entry of a fan's cell list.
@@ -57,7 +58,7 @@ fn value(name: &str, label: &str, v: f64) -> Result<u32> {
 /// Add the zones of `flow` to `flags` (one per cell, prepared by the caller), keeping any fan
 /// rise a warmed-up CPU flow has reached. Refuses curves that collapse in single precision before
 /// any device work. Leaves `flags` unchanged without zones.
-pub(super) fn append(flow: &Flow, flags: &mut Vec<u32>) -> Result<Layout> {
+pub(super) fn append(flow: &Flow, flags: &mut Vec<u32>, wg: usize) -> Result<Layout> {
     let zones = flow.zones();
     if zones.is_empty() {
         return Ok(Layout::default());
@@ -75,7 +76,7 @@ pub(super) fn append(flow: &Flow, flags: &mut Vec<u32>) -> Result<Layout> {
             Some(ZoneKind::Fan { curve, .. }) => curve.len(),
             _ => 0,
         };
-        let list = cells.get(k).map_or(0, |c| c.len().div_ceil(WG) * WG);
+        let list = cells.get(k).map_or(0, |c| c.len().div_ceil(wg) * wg);
         extra = extra.checked_add(curve.checked_mul(2).ok_or_else(too_much)?.checked_add(1 + list).ok_or_else(too_much)?).ok_or_else(too_much)?;
     }
     index(n.checked_add(extra).ok_or_else(too_much)?)?;
@@ -143,13 +144,13 @@ pub(super) fn append(flow: &Flow, flags: &mut Vec<u32>) -> Result<Layout> {
     let mut group = 0usize;
     for &k in &fans {
         let list = cells.get(k).map_or(&[][..], |c| &c[..]);
-        let groups = list.len().div_ceil(WG);
+        let groups = list.len().div_ceil(wg);
         if let Some(d) = data.get_mut(k) {
             d[16] = index(group)?;
             d[17] = index(groups)?;
         }
         flags.extend_from_slice(list);
-        flags.resize(flags.len() + groups * WG - list.len(), NONE);
+        flags.resize(flags.len() + groups * wg - list.len(), NONE);
         group += groups;
     }
     for (k, d) in data.iter().enumerate() {

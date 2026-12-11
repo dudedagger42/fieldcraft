@@ -38,3 +38,18 @@ fn zones_and_curve_points_increase_the_memory_estimate() {
     assert_eq!(extra.setup - estimate.setup, 3 * 8);
     assert_eq!(extra.state - estimate.state, 8);
 }
+
+/// The workgroup sizes the GPU backend offers: the four powers of two, 64 to 512, and nothing else.
+#[test]
+fn only_the_offered_workgroup_sizes_parse() {
+    use fieldcraft_lbm::memory::{DEVICE_WORKGROUP_SIZE, DEVICE_WORKGROUP_SIZES, parse_workgroup_size};
+    for size in DEVICE_WORKGROUP_SIZES {
+        assert_eq!(parse_workgroup_size(&size.to_string()), Ok(size));
+        assert!(size.is_power_of_two());
+    }
+    assert!(DEVICE_WORKGROUP_SIZES.contains(&DEVICE_WORKGROUP_SIZE));
+    assert_eq!(parse_workgroup_size(" 128 "), Ok(128));
+    for bad in ["", "0", "32", "100", "1024", "-64", "big"] {
+        assert!(parse_workgroup_size(bad).is_err(), "{bad:?}");
+    }
+}

@@ -22,7 +22,7 @@ mod wall_balance;
 mod zones;
 
 use common::*;
-use device::{Gpu, gpu, turn};
+use device::{Gpu, gpu, gpu_with, turn};
 use fieldcraft_gpu::select::{Policy, gpu_required};
 use fieldcraft_lbm::backend::Backend;
 use fieldcraft_lbm::statistics::Blocks;
@@ -661,7 +661,7 @@ fn a_profiling_solve_leaves_the_plain_kernels_compiled() {
     let policy = Policy::from_env().expect("FIELDCRAFT_GPU names a policy");
     let profiled = {
         let _turn = turn();
-        GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: true })
+        GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: true, ..Options::default() })
     };
     match profiled {
         Ok(p) => drop(p),
@@ -692,7 +692,7 @@ fn concurrent_solves_on_the_shared_device_read_back() {
         let handles: Vec<_> = (0..SOLVES)
             .map(|_| {
                 scope.spawn(|| {
-                    let mut g = match GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false }) {
+                    let mut g = match GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false, ..Options::default() }) {
                         Ok(g) => g,
                         Err(Error::NoDevice) if !gpu_required() => return None,
                         Err(e) => return Some(Err(e.to_string())),
@@ -1543,6 +1543,51 @@ fn the_on_node_wall_function_bounce_is_deterministic_on_its_device() {
             println!("on-node bounce, {}, {streaming:?}: two runs bit for bit: {}", collision.name(), a == b);
             assert!(a == b);
         }
+    }
+}
+
+/// What a run leaves that must not depend on the workgroup size: the population buffer, the fields and the
+/// scalar field's bits, and the forces (summed per workgroup, so only close).
+struct Fingerprint {
+    populations: Vec<u32>,
+    fields: Vec<u64>,
+    forces: Vec<f64>,
+}
+
+fn fingerprint(flow: &Flow, steps: u64, workgroup: u32) -> Option<Fingerprint> {
+    let mut g = gpu_with(flow, Options { streaming: Streaming::InPlace, workgroup: Some(workgroup), ..Options::default() })?;
+    assert_eq!(g.workgroup_size(), workgroup);
+    g.advance(steps).unwrap();
+    let mut fields = field_bits(&g.fields().unwrap());
+    fields.extend(g.nu_tilde().unwrap().unwrap_or_default().iter().map(|v| v.to_bits()));
+    Some(Fingerprint { populations: g.population_words().unwrap(), fields, forces: g.forces().unwrap().iter().flatten().copied().collect() })
+}
+
+/// The populations, fields and ν̃ of `flow` after `steps` steps are the same bit for bit at workgroup sizes 64 and
+/// 256 (the cells' arithmetic does not depend on how they are grouped); the forces, summed over workgroups, agree to
+/// single precision.
+fn workgroup_sizes_agree(what: &str, flow: &Flow, steps: u64) {
+    let (Some(a), Some(b)) = (fingerprint(flow, steps, 64), fingerprint(flow, steps, 256)) else { return };
+    println!("{what}: populations equal {}, fields equal {}, forces equal {}", a.populations == b.populations, a.fields == b.fields, a.forces == b.forces);
+    assert!(a.populations == b.populations, "{what}: populations differ between workgroup sizes 64 and 256");
+    assert!(a.fields == b.fields, "{what}: fields differ between workgroup sizes 64 and 256");
+    let scale = a.forces.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    assert!(a.forces.iter().zip(&b.forces).all(|(x, y)| (x - y).abs() <= 1e-5 * scale), "{what}: forces {:?} vs {:?}", a.forces, b.forces);
+}
+
+#[test]
+fn the_workgroup_size_does_not_change_the_sphere_flow() {
+    let (_, flow) = sphere_flow(Collision::Trt, WallTreatment::Halfway, None);
+    workgroup_sizes_agree("sphere, TRT, 200 steps", &flow, 200);
+}
+
+#[test]
+fn a_workgroup_size_the_backend_does_not_offer_is_refused() {
+    let (_, flow) = sphere_flow(Collision::Trt, WallTreatment::Halfway, None);
+    let policy = Policy::from_env().expect("FIELDCRAFT_GPU names a policy");
+    for size in [0, 32, 100, 1024] {
+        let e = GpuFlow::with_options(&flow, policy, Options { workgroup: Some(size), ..Options::default() }).err().expect("refused");
+        assert!(matches!(e, Error::Invalid(_)) && e.to_string().contains("workgroup size"), "{size}: {e}");
     }
 }
 

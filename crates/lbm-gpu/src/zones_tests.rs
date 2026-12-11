@@ -23,7 +23,7 @@ fn curves_that_collapse_in_single_precision_are_refused_before_device_work() {
     let m = model(1.0, 0.1, d, step(1.0, 1.0, None));
     let (_, flow) = prepare(&m, &[]);
     let mut flags = vec![1; flow.grid().len()];
-    let e = zones::append(&flow, &mut flags).unwrap_err().to_string();
+    let e = zones::append(&flow, &mut flags, zones::WG).unwrap_err().to_string();
     assert!(e.contains("Indistinguishable") && e.contains("single precision"), "{e}");
 }
 
@@ -36,7 +36,7 @@ fn zones_leave_the_flags_alone_and_offsets_are_absolute() {
     let m = model(1.0, 0.1, d.clone(), step(1.0, 1.0, None));
     let (_, flow) = prepare(&m, &[]);
     let mut flags = vec![1; 32];
-    assert_eq!(zones::append(&flow, &mut flags).unwrap(), zones::Layout::default());
+    assert_eq!(zones::append(&flow, &mut flags, zones::WG).unwrap(), zones::Layout::default());
     assert_eq!(flags, vec![1; 32]);
     d.fans = vec![Fan {
         name: "Fan".into(),
@@ -51,7 +51,7 @@ fn zones_leave_the_flags_alone_and_offsets_are_absolute() {
     // Flag words a wall model would have set stay as they are: ownership is its own field.
     let mut flags: Vec<u32> = (0..32).map(|c| 1 | (c as u32) << 1).collect();
     let before = flags.clone();
-    let layout = zones::append(&flow, &mut flags).unwrap();
+    let layout = zones::append(&flow, &mut flags, zones::WG).unwrap();
     assert_eq!(flags[..32], before[..]);
     let owned: Vec<u32> = (0..32u32).filter(|c| flags[32 + *c as usize] == 1).collect();
     assert_eq!(owned.len(), 8);

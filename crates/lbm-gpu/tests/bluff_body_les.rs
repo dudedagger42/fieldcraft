@@ -275,7 +275,7 @@ fn run(c: &Case) -> Result<(), String> {
     let fluid: Vec<bool> = (0..grid.len()).map(|i| flow.is_fluid(i)).collect();
     let policy = Policy::from_env().map_err(|e| format!("{e}"))?;
     let mut gpu =
-        GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false }).map_err(|e| format!("{}: {e}", c.id))?;
+        GpuFlow::with_options(&flow, policy, Options { streaming: Streaming::InPlace, profile: false, ..Options::default() }).map_err(|e| format!("{}: {e}", c.id))?;
     println!("  GPU: {}", gpu.adapter_name());
     let groups: Vec<usize> = gpu.groups().iter().enumerate().filter(|(_, g)| g.body.as_deref() == Some("Body")).map(|(i, _)| i).collect();
     let per_time = d.per_time;

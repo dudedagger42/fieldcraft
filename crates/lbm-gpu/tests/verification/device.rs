@@ -38,11 +38,16 @@ impl DerefMut for Gpu {
 /// The flow on the GPU `FIELDCRAFT_GPU` picks, or `None` to skip (a failure when a GPU is
 /// required).
 pub fn gpu(flow: &Flow, streaming: Streaming) -> Option<Gpu> {
+    gpu_with(flow, Options { streaming, ..Options::default() })
+}
+
+/// [`gpu`] with every option.
+pub fn gpu_with(flow: &Flow, options: Options) -> Option<Gpu> {
     let policy = Policy::from_env().expect("FIELDCRAFT_GPU names a policy");
     let turn = turn();
-    match GpuFlow::with_options(flow, policy, Options { streaming, profile: false }) {
+    match GpuFlow::with_options(flow, policy, options) {
         Ok(g) => {
-            println!("GPU: {} ({streaming:?})", g.adapter_name());
+            println!("GPU: {} ({:?}, workgroup {})", g.adapter_name(), options.streaming, g.workgroup_size());
             Some(Gpu { flow: g, _turn: turn })
         }
         Err(e) if gpu_required() => panic!("a GPU is required: {e}"),
