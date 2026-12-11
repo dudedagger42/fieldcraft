@@ -858,7 +858,7 @@ impl GpuFlow {
         }
         let storage_buffers = reflection()?.storage_buffers;
         compute::check_storage_buffers(info.backend, adapter.limits().max_storage_buffers_per_shader_stage, storage_buffers).map_err(gpu_error)?;
-        let (compute, created) = compute::open(&adapter, Request { features, storage_buffers }).map_err(gpu_error)?;
+        let (compute, created) = compute::open(&adapter, Request { features, storage_buffers, workgroup: 0 }).map_err(gpu_error)?;
         let (device, queue) = (compute.device(), compute.queue());
         if let Some(progress) = fieldcraft_model::progress::current()
             && let Some(mut context) = progress.backend_diagnostic()

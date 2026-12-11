@@ -390,7 +390,7 @@ impl Device {
         }
         let storage_buffers = reflection()?.storage_buffers;
         compute::check_storage_buffers(info.backend, adapter.limits().max_storage_buffers_per_shader_stage, storage_buffers).map_err(gpu_error)?;
-        let (compute, _) = compute::open(&adapter, Request { features, storage_buffers }).map_err(gpu_error)?;
+        let (compute, _) = compute::open(&adapter, Request { features, storage_buffers, workgroup: 0 }).map_err(gpu_error)?;
         let limits = compute.device().limits();
         let cap = compute::buffer_cap(&limits);
         let alignment = u64::from(limits.min_uniform_buffer_offset_alignment).max(COEF_BYTES);

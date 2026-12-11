@@ -87,7 +87,7 @@ impl GpuSweep {
         };
         let info = adapter.get_info();
         let (compute, _) =
-            compute::open(&adapter, Request { features: wgpu::Features::empty(), storage_buffers: STORAGE_BUFFERS }).map_err(gpu_error)?;
+            compute::open(&adapter, Request { features: wgpu::Features::empty(), storage_buffers: STORAGE_BUFFERS, workgroup: 0 }).map_err(gpu_error)?;
         let device = compute.device();
         let adapter_name = format!("{}{}", info.name, if tier == select::Tier::Software { " (software)" } else { "" });
 

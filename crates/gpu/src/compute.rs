@@ -17,6 +17,10 @@ pub struct Request {
     pub features: wgpu::Features,
     /// Storage bindings the solver's busiest compute stage uses.
     pub storage_buffers: u32,
+    /// The invocations per workgroup its kernels use, when that is more than WebGPU's default (256); 0
+    /// asks for the default limits. The device is opened with the larger compute limits when the
+    /// adapter has them.
+    pub workgroup: u32,
 }
 
 /// An open compute device with its queue, shared by every solver that asks for it.
@@ -28,6 +32,8 @@ pub struct ComputeDevice {
     lost: Arc<AtomicBool>,
     features: wgpu::Features,
     storage_buffers: u32,
+    /// The compute limits it was opened with, as the largest workgroup it takes (at least the default).
+    workgroup: u32,
     /// One value per type, made by the solvers that use this device (their compiled kernels).
     cache: Mutex<Vec<Box<dyn Any + Send>>>,
 }
@@ -363,10 +369,13 @@ impl Registry {
         let kept = devices.iter().position(|d| d.key == key && d.features == request.features);
         if let Some(i) = kept
             && devices[i].storage_buffers >= request.storage_buffers
+            && devices[i].workgroup >= request.workgroup
         {
             return Ok((devices[i].clone(), false));
         }
         let kept_storage = kept.map_or(0, |i| devices[i].storage_buffers);
+        let default_workgroup = wgpu::Limits::default().max_compute_invocations_per_workgroup;
+        let kept_workgroup = kept.map_or(default_workgroup, |i| devices[i].workgroup);
         let features = request.features;
         let have = adapter.limits();
         // At least WebGPU's default (the bound every FieldCraft kernel keeps to, so the registry never reopens
@@ -378,6 +387,13 @@ impl Registry {
         limits.max_storage_buffer_binding_size = have.max_storage_buffer_binding_size;
         // No more than asked, so every device (the CI's lavapipe too) proves the kernels fit WebGPU's default.
         limits.max_storage_buffers_per_shader_stage = storage_buffers;
+        // Larger workgroups only when asked (now or by the kept device), so the default device is unchanged.
+        let workgroup = request.workgroup.max(kept_workgroup).max(default_workgroup);
+        if workgroup > default_workgroup {
+            let wanted = workgroup.min(have.max_compute_invocations_per_workgroup).min(have.max_compute_workgroup_size_x);
+            limits.max_compute_invocations_per_workgroup = wanted.max(default_workgroup);
+            limits.max_compute_workgroup_size_x = wanted.max(default_workgroup);
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fieldcraft compute"),
             required_features: features,
@@ -392,7 +408,7 @@ impl Registry {
             log::warn!("a FieldCraft compute device was lost ({reason:?}): {message}");
             flag.store(true, Ordering::Release);
         });
-        let new = Arc::new(ComputeDevice { key, device, queue, lost, features, storage_buffers, cache: Mutex::new(Vec::new()) });
+        let new = Arc::new(ComputeDevice { key, device, queue, lost, features, storage_buffers, workgroup, cache: Mutex::new(Vec::new()) });
         match kept {
             Some(i) => devices[i] = new.clone(),
             None => devices.push(new.clone()),
@@ -467,7 +483,7 @@ mod tests {
         let have = adapter.limits().max_storage_buffers_per_shader_stage;
         let floor = wgpu::Limits::default().max_storage_buffers_per_shader_stage.min(have);
         let registry = Registry { devices: Mutex::new(Vec::new()) };
-        let request = |storage_buffers| registry.open(&adapter, Request { features: wgpu::Features::empty(), storage_buffers }).unwrap();
+        let request = |storage_buffers| registry.open(&adapter, Request { features: wgpu::Features::empty(), storage_buffers, workgroup: 0 }).unwrap();
         let (a, _) = request(1);
         assert_eq!(a.storage_buffers(), floor);
         assert_eq!(a.device().limits().max_storage_buffers_per_shader_stage, floor);
@@ -496,7 +512,7 @@ mod tests {
             return;
         }
         let registry = Registry { devices: Mutex::new(Vec::new()) };
-        let open_with = |features| registry.open(&adapter, Request { features, storage_buffers: 1 }).unwrap().0;
+        let open_with = |features| registry.open(&adapter, Request { features, storage_buffers: 1, workgroup: 0 }).unwrap().0;
         let plain = open_with(wgpu::Features::empty());
         plain.with_cache(|n: &mut u32| *n = 7);
         let timed = open_with(profile);
