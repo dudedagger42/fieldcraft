@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use fieldcraft_forms::picks::{GeometryPicks, geometry_face_refs, topology_name};
 use fieldcraft_model::{ElementEdge, ElementFace, Entity, GeometryRef, Model, Set, check_name};
 use fieldcraft_render::pick::{DepthMap, Projector, segment_distance};
 use fieldcraft_render::section::{CapTri, Plane, clip_segment, clip_triangle};
@@ -1588,15 +1589,10 @@ pub fn with_edges(params: &Value, selection: &Selection) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-/// The selected geometry faces as `(body, face)` name pairs.
-pub fn geometry_face_refs(selection: &Selection) -> impl Iterator<Item = (&str, &str)> {
-    selection.items().iter().filter_map(|i| match i {
-        Item::Geometry(g) => match &g.entity {
-            Entity::Face(face) => Some((g.body.as_str(), face.as_str())),
-            _ => None,
-        },
-        _ => None,
-    })
+impl GeometryPicks for Selection {
+    fn geometry(&self) -> Box<dyn Iterator<Item = &GeometryRef> + '_> {
+        Box::new(self.items().iter().filter_map(|i| if let Item::Geometry(g) = i { Some(g) } else { None }))
+    }
 }
 
 /// The selected geometry faces as `[{"body": ..., "face": ...}]`.
@@ -1641,19 +1637,6 @@ pub fn with_face(params: &Value, selection: &Selection, into: bool) -> Option<Va
         }
     }
     Some(Value::Object(out))
-}
-
-/// The one selected design entity of `kind` (`face`, `edge` or `vertex`), of `body` when given,
-/// as its body and persistent name: what a name field's Pick fills in (a face of a set's
-/// geometry row, the face an absorption goes into). `None` when none, or more than one, is
-/// selected: the form does not guess which.
-pub fn topology_name(selection: &Selection, kind: &str, body: Option<&str>) -> Option<(String, String)> {
-    let mut found = selection.items().iter().filter_map(|i| match i {
-        Item::Geometry(g) if g.entity.kind() == kind && body.is_none_or(|b| b == g.body) => g.entity.name().map(|n| (g.body.clone(), n.to_string())),
-        _ => None,
-    });
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
 }
 
 /// The key of an extrusion's form the selected faces go into: `source` while it names no face

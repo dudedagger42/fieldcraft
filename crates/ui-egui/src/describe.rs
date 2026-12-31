@@ -9,29 +9,12 @@ use fieldcraft_model::{DisplaySystem, Model};
 use serde_json::{Map, Value};
 
 use crate::browser::Def;
+pub use fieldcraft_forms::words::quantity;
 
 /// Lists longer than this are given by their length.
 const LIST: usize = 6;
 /// Nesting followed at most.
 const MAX_DEPTH: usize = 6;
-
-/// Whole numbers below this are written in full.
-const IN_FULL_BELOW: f64 = 1e9; // unit-factors: a count of digits, not a unit
-
-/// A number in a few significant figures: whole numbers below a billion in full, grouped by
-/// [`fieldcraft_engine::grouped`] ("210,000"); others as [`crate::results::number`].
-pub fn quantity(v: f64) -> String {
-    if v.is_finite() && v.fract() == 0.0 && v.abs() < IN_FULL_BELOW {
-        let out = fieldcraft_engine::grouped(&format!("{}", v.abs() as u64));
-        return if v < 0.0 { format!("−{out}") } else { out };
-    }
-    // Trailing zeros say nothing here: "0.3", "7.85e−9".
-    let s = crate::results::number(v);
-    let (mantissa, exponent) = s.split_once('e').map_or((s.as_str(), None), |(m, e)| (m, Some(e)));
-    let mantissa = if mantissa.contains('.') { mantissa.trim_end_matches('0').trim_end_matches('.') } else { mantissa };
-    let out = exponent.map_or_else(|| mantissa.to_string(), |e| format!("{mantissa}e{e}"));
-    out.replace('-', "−")
-}
 
 /// `v` rounded to three significant figures, as the panels write numbers.
 pub(crate) fn sig3(v: f64) -> f64 {

@@ -11,7 +11,7 @@ use fieldcraft_model::units::{DENSITY_RANGE, Quantity, Unit, check_magnitude, ch
 use serde_json::{Map, Value, json};
 
 use crate::fields::{self, NumberEdit, Style};
-use crate::theme::Tokens;
+use crate::picks::GeometryPicks;
 use solidcraft_ui_kit as kit;
 use solidcraft_ui_kit::BackingTooltipExt as _;
 
@@ -47,8 +47,8 @@ pub struct Context<'a> {
     pub problems: &'a [(String, String)],
     /// The nodes and the elements picked in the viewport, for a label list's Use selection.
     pub picked: Picked,
-    /// The view's selection, for a topology name's Pick ([`crate::selection::topology_name`]).
-    pub selection: Option<&'a crate::selection::Selection>,
+    /// The view's selection, for a topology name's Pick ([`crate::picks::topology_name`]).
+    pub selection: Option<&'a dyn GeometryPicks>,
     /// Whether a [`Kind::Path`] field shows a `Browse…` button beside its text box: `None` keeps
     /// a plain text box, `Some(true)` enables the button, `Some(false)` shows it disabled.
     pub browse_path: Option<bool>,
@@ -117,8 +117,9 @@ enum Body {
 }
 
 /// The form's look; `label_width` is the label column ([`label_column`]).
-pub fn style(t: &Tokens, label_width: f32) -> Style {
-    Style { label_width, dim: t.text_dim, error: t.error, required: t.accent_ink }
+pub fn style(label_width: f32) -> Style {
+    let k = solidcraft_theme::Tokens::get();
+    Style { label_width, dim: k.text_dim, error: k.error, required: k.selected_ink }
 }
 
 /// The label column of `fields` in a form `width` wide: [`LABEL_SHARE`] of the width (at least
@@ -229,11 +230,11 @@ fn each_label(fields: &[Field], units: &DisplaySystem, depth: usize, out: &mut d
 }
 
 /// Draw `fields` editing `params` (an object).
-pub fn show(ui: &mut Ui, t: &Tokens, cx: &Context, fields: &'static [Field], params: &mut Map<String, Value>) -> Outcome {
+pub fn show(ui: &mut Ui, cx: &Context, fields: &'static [Field], params: &mut Map<String, Value>) -> Outcome {
     let problems = cx.problems.iter().cloned().collect();
     let label_width = label_column(ui, fields, cx.units, ui.available_width());
     let mut f =
-        Form { cx, style: style(t, label_width), problems, names: BTreeMap::new(), scopes: Vec::new(), picked_body: None, out: Outcome::default() };
+        Form { cx, style: style(label_width), problems, names: BTreeMap::new(), scopes: Vec::new(), picked_body: None, out: Outcome::default() };
     ui.spacing_mut().item_spacing.y = 3.0;
     f.fields(ui, fields, fields, params, "", 0);
     f.out
@@ -274,7 +275,7 @@ impl Form<'_> {
             self.out.unshown += 1;
         }
         let k = solidcraft_theme::Tokens::get();
-        let words = crate::context::value_text(value);
+        let words = crate::words::value_text(value);
         let reset = ui
             .horizontal_wrapped(|ui| {
                 ui.label(RichText::new(words).size(k.font_caption).color(self.style.dim))
@@ -1025,7 +1026,7 @@ impl Form<'_> {
             }
         };
         let help = f.help_text(self.cx.units);
-        let heading = ui.label(RichText::new(f.label).font(crate::theme::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
+        let heading = ui.label(RichText::new(f.label).font(crate::look::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
         if !help.is_empty() {
             heading.backing_on_hover_text(help);
         }
@@ -1095,7 +1096,7 @@ impl Form<'_> {
             }
         };
         let help = f.help_text(self.cx.units);
-        let heading = ui.label(RichText::new(f.label).font(crate::theme::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
+        let heading = ui.label(RichText::new(f.label).font(crate::look::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
         if !help.is_empty() {
             heading.backing_on_hover_text(help);
         }
@@ -1188,7 +1189,7 @@ impl Form<'_> {
             }
         };
         let help = f.help_text(self.cx.units);
-        let heading = ui.label(RichText::new(f.label).font(crate::theme::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
+        let heading = ui.label(RichText::new(f.label).font(crate::look::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
         if !help.is_empty() {
             heading.backing_on_hover_text(help);
         }
@@ -1321,10 +1322,10 @@ impl Form<'_> {
         let r = c.requirement();
         let text = match r.provider().ends_with(".create") {
             true => format!("Create {}…", c.label()),
-            false => format!("{}…", crate::command_label(r.provider())),
+            false => format!("{}…", crate::look::command_label(r.provider())),
         };
         // Where its command is on the ribbon, by its label: never the command's id.
-        let tip = format!("{}: {}", crate::command_label(r.provider()), r.place());
+        let tip = format!("{}: {}", crate::look::command_label(r.provider()), r.place());
         if kit::button(ui, text, kit::Button::Normal).backing_on_hover_text(tip).clicked() {
             self.out.create = Some((c, path.to_string()));
         }
@@ -1597,7 +1598,7 @@ impl Form<'_> {
         ui.add_space(2.0);
         let help = f.help_text(self.cx.units);
         let title =
-            |ui: &mut Ui| ui.label(RichText::new(f.label).font(crate::theme::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
+            |ui: &mut Ui| ui.label(RichText::new(f.label).font(crate::look::label_font(ui.ctx(), solidcraft_theme::Tokens::get().font_label)));
         let chosen = present && self.cx.chosen.contains(&f.key);
         let heading = if f.required || chosen {
             title(ui)
@@ -1724,7 +1725,7 @@ impl Form<'_> {
                     existing.iter().filter_map(|r| Some((r.get("body").and_then(Value::as_str)?, r.get("face").and_then(Value::as_str)?))).collect();
                 let (mut selected, mut to_add) = (0usize, 0usize);
                 if let Some(sel) = self.cx.selection {
-                    for (body, face) in crate::selection::geometry_face_refs(sel) {
+                    for (body, face) in crate::picks::geometry_face_refs(sel) {
                         selected += 1;
                         if !existing_set.contains(&(body, face)) {
                             to_add += 1;
@@ -1758,7 +1759,7 @@ impl Form<'_> {
                     .clicked()
                     && let Some(sel) = self.cx.selection
                 {
-                    let mut new_rows: Vec<Value> = crate::selection::geometry_face_refs(sel)
+                    let mut new_rows: Vec<Value> = crate::picks::geometry_face_refs(sel)
                         .filter(|pair| !existing_set.contains(pair))
                         .map(|(body, face)| json!({"body": body, "face": face}))
                         .collect();
@@ -1798,9 +1799,9 @@ fn present(obj: &Map<String, Value>, f: &Field) -> bool {
 
 /// What Pick takes for a topology name: the body and name of the one `entity` selected, of
 /// `body` when the form names one; otherwise why it takes nothing.
-fn topology_pick(selection: Option<&crate::selection::Selection>, entity: schema::Side3, body: Option<&str>) -> Result<(String, String), String> {
+fn topology_pick(selection: Option<&dyn GeometryPicks>, entity: schema::Side3, body: Option<&str>) -> Result<(String, String), String> {
     let kind = entity.label();
-    let one = |body| selection.and_then(|s| crate::selection::topology_name(s, kind, body));
+    let one = |body| selection.and_then(|s| crate::picks::topology_name(s, kind, body));
     match (one(body), body) {
         (Some(found), _) => Ok(found),
         (None, Some(body)) => match one(None) {
@@ -1936,7 +1937,7 @@ fn one_of_groups(fields: &'static [Field]) -> Vec<Vec<&'static Field>> {
 
 /// The key of the member of `key`'s exactly-one-of group among top-level `fields` ([`Field::one_of`])
 /// that the form keyed by `salt` shows for `params`; `None` when `key` is in no group.
-pub(crate) fn one_of_shown(ui: &Ui, salt: Id, fields: &'static [Field], key: &str, params: &Map<String, Value>) -> Option<&'static str> {
+pub fn one_of_shown(ui: &Ui, salt: Id, fields: &'static [Field], key: &str, params: &Map<String, Value>) -> Option<&'static str> {
     let members = one_of_groups(fields).into_iter().find(|g| g.iter().any(|f| f.key == key))?;
     let first = members.first()?;
     members.get(chosen_member(ui, widget_id(salt, first.key), &members, params)).map(|f| f.key)
@@ -1947,7 +1948,7 @@ pub(crate) fn one_of_shown(ui: &Ui, salt: Id, fields: &'static [Field], key: &st
 /// value, and an automatic one's empty field ([`Field::automatic`]) a value the command works out;
 /// a group nothing was chosen in waits for nothing (its first option's empty field says what it
 /// means).
-pub(crate) fn one_of_waits(ui: &Ui, salt: Id, fields: &'static [Field], params: &Map<String, Value>) -> Option<String> {
+pub fn one_of_waits(ui: &Ui, salt: Id, fields: &'static [Field], params: &Map<String, Value>) -> Option<String> {
     one_of_groups(fields).into_iter().find_map(|members| {
         let first = members.first()?;
         if members.iter().any(|m| given(params, m)) {
@@ -1970,7 +1971,7 @@ fn options_fit(ui: &mut Ui, label: &str, labels: &[&str], index: usize, path: &s
     }
     let targets: Vec<String> = (0..labels.len()).map(|i| format!("form:{path}:{i}")).collect();
     let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
-    Some(crate::pick_form::options_row(ui, label, labels, &targets, index))
+    Some(crate::look::options_row(ui, label, labels, &targets, index))
 }
 
 /// Whether field `f` takes the form's whole width under its label, its value column (the width
@@ -2007,10 +2008,11 @@ fn choice_rows<'a>(f: &'a Field, options: &[(&'a str, &'a str)], current: Option
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use egui::Color32;
 
     use super::*;
+    use crate::examples::{examples, name_of, representatives, shaped_examples};
 
     /// Partitioned's drop-down per cell, and its Other cells choice in a narrow value column, take
     /// the form's width under their label, so no choice is cut to "(de…".
@@ -2044,7 +2046,7 @@ pub(crate) mod tests {
                 let mut params = start.as_object().cloned().unwrap_or_default();
                 let before = params.clone();
                 let mut outcome = Outcome::default();
-                let width = crate::context::inner_width();
+                let width = crate::look::inner_width();
                 let mut used = 0.0;
                 let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                     let touched = BTreeSet::new();
@@ -2065,7 +2067,7 @@ pub(crate) mod tests {
                     };
                     ui.vertical(|ui| {
                         ui.set_max_width(width);
-                        outcome = show(ui, &Tokens::get(false), &cx, form, &mut params);
+                        outcome = show(ui, &cx, form, &mut params);
                         used = ui.min_rect().width();
                     });
                 });
@@ -2081,216 +2083,6 @@ pub(crate) mod tests {
     /// Which alternative each choice point of a form (a [`Kind::Variants`], a [`Kind::Either`], the
     /// two sides of a [`Kind::NameOr`] or [`Kind::NameOrValue`]) takes in the next example, by the
     /// point's path: each takes its alternatives in turn, then the first.
-    #[derive(Default)]
-    struct Cover {
-        next: BTreeMap<String, usize>,
-        /// Whether the example being built took an alternative no earlier one took.
-        fresh: bool,
-        /// The shapes the example being built holds: each kind of field, and which side of a
-        /// choice point it took ([`kind_name`] and the `Kind:side` names).
-        shapes: BTreeSet<&'static str>,
-    }
-
-    /// A kind's name, for the shapes an example holds. Every kind is named, so a new one is a
-    /// shape the representative examples must draw.
-    fn kind_name(kind: &Kind) -> &'static str {
-        match kind {
-            Kind::Number { .. } => "Number",
-            Kind::Integer { .. } => "Integer",
-            Kind::Text => "Text",
-            Kind::Path { .. } => "Path",
-            Kind::Bool => "Bool",
-            Kind::Choice(_) => "Choice",
-            Kind::Vector { .. } => "Vector",
-            Kind::Ref(_) => "Ref",
-            Kind::RefList(_) => "RefList",
-            Kind::RefChoices(..) => "RefChoices",
-            Kind::Group(_) => "Group",
-            Kind::Variants { .. } => "Variants",
-            Kind::Either(_) => "Either",
-            Kind::Unit => "Unit",
-            Kind::Rows { .. } => "Rows",
-            Kind::Labels(_) => "Labels",
-            Kind::Points { .. } => "Points",
-            Kind::Multi(_) => "Multi",
-            Kind::NumberOrAuto { .. } => "NumberOrAuto",
-            Kind::PerAxis { .. } => "PerAxis",
-            Kind::Tuple { .. } => "Tuple",
-            Kind::NameOr { .. } => "NameOr",
-            Kind::RefText(_) => "RefText",
-            Kind::RefMap { .. } => "RefMap",
-            Kind::Sides(_) => "Sides",
-            Kind::List { .. } => "List",
-            Kind::NameOrValue { .. } => "NameOrValue",
-            Kind::Topology { .. } => "Topology",
-            Kind::Seq(_) => "Seq",
-        }
-    }
-
-    impl Cover {
-        fn pick(&mut self, path: &str, alternatives: usize) -> usize {
-            let next = self.next.entry(path.to_owned()).or_default();
-            if *next >= alternatives {
-                return 0;
-            }
-            self.fresh = true;
-            *next += 1;
-            *next - 1
-        }
-    }
-
-    /// The name the form tests offer for an item of `c`.
-    fn name_of(c: Collection) -> String {
-        format!("{}1", c.label())
-    }
-
-    /// A valid value of every kind of field, as a script may give it, so every widget is drawn
-    /// with something in it; `cover` chooses the alternatives.
-    fn example(f: &Field, path: &str, depth: usize, cover: &mut Cover) -> Value {
-        if depth > MAX_DEPTH {
-            return Value::Null;
-        }
-        cover.shapes.insert(kind_name(&f.kind));
-        match f.kind {
-            Kind::Number { min, max, .. } => json!(match (min, max) {
-                (Some(a), Some(b)) => (a + b) / 2.0,
-                (Some(a), None) => a + 1.0,
-                (None, Some(b)) => b - 1.0,
-                (None, None) => 1.0,
-            }),
-            Kind::Integer { min, max } => json!(min.max(1).min(max)),
-            Kind::Text | Kind::Path { .. } | Kind::Topology { .. } => json!("x"),
-            Kind::Ref(c) => json!(name_of(c)),
-            Kind::Bool => json!(true),
-            Kind::Choice(options) => options.first().map_or(Value::Null, |(v, _)| json!(v)),
-            Kind::Vector { labels, .. } => json!(vec![1.0; labels.len()]),
-            Kind::Tuple { labels, .. } => json!(vec![1; labels.len()]),
-            Kind::PerAxis { .. } => json!(1.0),
-            Kind::NumberOrAuto { .. } => json!("auto"),
-            Kind::RefList(c) => json!([name_of(c)]),
-            Kind::RefChoices(c, options) => options.first().map_or(Value::Null, |(v, _)| json!({name_of(c): v})),
-            Kind::RefText(c) => json!({name_of(c): "y"}),
-            Kind::RefMap { collection, item, .. } => {
-                json!({name_of(collection): example(item, &format!("{path}/{}", name_of(collection)), depth + 1, cover)})
-            }
-            Kind::Group(fields) => Value::Object(fields_example(fields, path, depth + 1, cover)),
-            Kind::NameOr { name, fields, .. } => match cover.pick(path, 2) {
-                0 => {
-                    cover.shapes.insert("NameOr:object");
-                    Value::Object(fields_example(fields, path, depth + 1, cover))
-                }
-                _ => {
-                    cover.shapes.insert("NameOr:name");
-                    example(name, &format!("{path}/name"), depth + 1, cover)
-                }
-            },
-            Kind::Variants { tag, variants } => {
-                let Some(v) = variants.get(cover.pick(path, variants.len())) else { return Value::Null };
-                let mut o = fields_example(v.fields, &format!("{path}/{}", v.tag), depth + 1, cover);
-                o.insert(tag.into(), json!(v.tag));
-                Value::Object(o)
-            }
-            Kind::Either(options) => {
-                let Some(o) = options.get(cover.pick(path, options.len())) else { return Value::Null };
-                match o.kind {
-                    Kind::Unit => {
-                        cover.shapes.insert("Either:unit");
-                        json!(o.key)
-                    }
-                    _ => {
-                        cover.shapes.insert("Either:value");
-                        json!({o.key: example(o, &format!("{path}/{}", o.key), depth + 1, cover)})
-                    }
-                }
-            }
-            Kind::Unit => json!(f.key),
-            Kind::Rows { fields, .. } => json!([fields_example(fields, &format!("{path}/0"), depth + 1, cover)]),
-            Kind::Labels(_) => json!([1, 2]),
-            Kind::Sides(side) => json!([{"element": 1, side.key(): 1}]),
-            Kind::Points { columns, .. } => json!([vec![1.0; columns.len()]]),
-            Kind::Multi(options) => options.first().map_or(Value::Null, |(o, _)| json!([schema::multi_value(o)])),
-            Kind::List { item, .. } => json!([example(item, &format!("{path}/0"), depth + 1, cover)]),
-            Kind::NameOrValue { name, value } => match cover.pick(path, 2) {
-                0 => {
-                    cover.shapes.insert("NameOrValue:value");
-                    example(value, &format!("{path}/value"), depth + 1, cover)
-                }
-                _ => {
-                    cover.shapes.insert("NameOrValue:name");
-                    example(name, &format!("{path}/name"), depth + 1, cover)
-                }
-            },
-            Kind::Seq(items) => {
-                json!(items.iter().enumerate().map(|(i, item)| example(item, &format!("{path}/{i}"), depth + 1, cover)).collect::<Vec<_>>())
-            }
-        }
-    }
-
-    /// A value for every field of `fields` under `path` (`depth` levels down).
-    fn fields_example(fields: &[Field], path: &str, depth: usize, cover: &mut Cover) -> Map<String, Value> {
-        let mut o = Map::new();
-        for f in fields {
-            match f.kind {
-                // The variant's fields sit in the parent object, beside the tag.
-                Kind::Variants { tag, variants } if f.key.is_empty() => {
-                    cover.shapes.insert("Variants:inline");
-                    let at = format!("{path}/{tag}");
-                    if let Some(v) = variants.get(cover.pick(&at, variants.len())) {
-                        o.insert(tag.into(), json!(v.tag));
-                        o.extend(fields_example(v.fields, &format!("{at}/{}", v.tag), depth + 1, cover));
-                    }
-                }
-                _ => {
-                    o.insert(f.key.into(), example(f, &format!("{path}/{}", f.key), depth, cover));
-                }
-            }
-        }
-        o
-    }
-
-    /// Values for a form that, between them, take every alternative of every choice point (each
-    /// variant, each option, both sides of a name-or), so every kind of field it can show is
-    /// drawn holding a value. Each example takes at least one alternative no earlier one took,
-    /// and a form has finitely many, so the walk ends.
-    pub(crate) fn examples(fields: &[Field]) -> Vec<Map<String, Value>> {
-        shaped_examples(fields).into_iter().map(|(example, _)| example).collect()
-    }
-
-    /// [`examples`], each with the shapes it holds.
-    fn shaped_examples(fields: &[Field]) -> Vec<(Map<String, Value>, BTreeSet<&'static str>)> {
-        let mut cover = Cover::default();
-        let first = fields_example(fields, "", 0, &mut cover);
-        let mut all = vec![(first, std::mem::take(&mut cover.shapes))];
-        loop {
-            cover.fresh = false;
-            let next = fields_example(fields, "", 0, &mut cover);
-            let shapes = std::mem::take(&mut cover.shapes);
-            if !cover.fresh {
-                return all;
-            }
-            all.push((next, shapes));
-        }
-    }
-
-    /// Few examples, over all commands' forms, that between them hold every shape any example
-    /// holds: each kind of field, both sides of every name-or, unit and valued Either options,
-    /// and inline variants. The trunk's no-JSON tests draw these; the heavy ones draw every
-    /// example of every form.
-    pub(crate) fn representatives() -> Vec<(&'static fieldcraft_engine::CommandSpec, Map<String, Value>)> {
-        let mut seen = BTreeSet::new();
-        let mut out = Vec::new();
-        for c in fieldcraft_engine::commands() {
-            let Some(form) = c.form else { continue };
-            for (example, shapes) in shaped_examples(form) {
-                if !shapes.is_subset(&seen) {
-                    seen.extend(shapes);
-                    out.push((c, example));
-                }
-            }
-        }
-        out
-    }
-
     /// The representatives hold every shape any example of any form holds.
     #[test]
     fn the_representatives_hold_every_shape() {
@@ -2351,8 +2143,8 @@ pub(crate) mod tests {
                         chosen: &[],
                     };
                     ui.vertical(|ui| {
-                        ui.set_max_width(crate::context::inner_width());
-                        outcome = show(ui, &Tokens::get(false), &cx, form, &mut params);
+                        ui.set_max_width(crate::look::inner_width());
+                        outcome = show(ui, &cx, form, &mut params);
                     });
                 });
                 let json_text = out.shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text().contains(['{', '[', '"'])));
@@ -2426,7 +2218,7 @@ pub(crate) mod tests {
             || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
         let one = |c: Collection| vec![format!("{} with a long name", c.label())];
         let mut checked = 0;
-        for width in [crate::context::inner_width(), 200.0] {
+        for width in [crate::look::inner_width(), 200.0] {
             for c in fieldcraft_engine::commands() {
                 let Some(form) = c.form else { continue };
                 let mut params = schema::prefill(form, &json!({})).as_object().cloned().unwrap_or_default();
@@ -2464,7 +2256,7 @@ pub(crate) mod tests {
                                 cut.push(label.to_string());
                             }
                         });
-                        show(ui, &Tokens::get(false), &cx, form, &mut params);
+                        show(ui, &cx, form, &mut params);
                     });
                 });
                 out.textures_delta.clear();
@@ -2565,7 +2357,7 @@ pub(crate) mod tests {
                     hidden: &[],
                     chosen: &[],
                 };
-                show(ui, &Tokens::get(false), &cx, form, &mut params);
+                show(ui, &cx, form, &mut params);
             });
             out.textures_delta.clear();
             // The text drawn this frame.
@@ -2615,7 +2407,7 @@ pub(crate) mod tests {
                 hidden: &[],
                 chosen: &[],
             };
-            show(ui, &Tokens::get(false), &cx, FORM, &mut params);
+            show(ui, &cx, FORM, &mut params);
         });
         out.textures_delta.clear();
         let texts: Vec<String> =
@@ -2647,7 +2439,7 @@ pub(crate) mod tests {
         let draw = |params: &mut Map<String, Value>, events| {
             let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
                 ui.set_width(400.);
-                show(ui, &Tokens::get(false), &cx, form, params);
+                show(ui, &cx, form, params);
             });
             out.textures_delta.clear();
             out.shapes
@@ -2695,7 +2487,7 @@ pub(crate) mod tests {
                 hidden: &[],
                 chosen: &[],
             };
-            show(ui, &Tokens::get(false), &cx, form, &mut params);
+            show(ui, &cx, form, &mut params);
         });
         out.textures_delta.clear();
         out.shapes
@@ -2710,7 +2502,7 @@ pub(crate) mod tests {
     #[test]
     fn forms_share_one_label_column() {
         let ctx = egui::Context::default();
-        let width = crate::context::inner_width();
+        let width = crate::look::inner_width();
         let (mut shared, mut wider) = (0, Vec::new());
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let share = width * LABEL_SHARE;
@@ -2753,8 +2545,8 @@ pub(crate) mod tests {
                     chosen: &[],
                 };
                 ui.vertical(|ui| {
-                    ui.set_max_width(crate::context::inner_width());
-                    show(ui, &Tokens::get(false), &cx, form, &mut params);
+                    ui.set_max_width(crate::look::inner_width());
+                    show(ui, &cx, form, &mut params);
                 });
             });
             out.textures_delta.clear();
@@ -2792,8 +2584,8 @@ pub(crate) mod tests {
                 chosen: &[],
             };
             ui.vertical(|ui| {
-                ui.set_max_width(crate::context::inner_width());
-                show(ui, &Tokens::get(false), &cx, form, &mut params);
+                ui.set_max_width(crate::look::inner_width());
+                show(ui, &cx, form, &mut params);
             });
         });
         out.textures_delta.clear();
@@ -2867,12 +2659,7 @@ pub(crate) mod tests {
     /// `fields` drawn from `params` frame after frame at the context panel's width; `click` is
     /// the text of a button to press (pressed on the second frame, released on the third).
     /// Returns the parameters after, whether they changed and the texts of the last frame.
-    fn edit(
-        fields: &'static [Field],
-        params: Value,
-        selection: Option<&crate::selection::Selection>,
-        click: Option<&str>,
-    ) -> (Value, bool, Vec<String>) {
+    fn edit(fields: &'static [Field], params: Value, selection: Option<&dyn GeometryPicks>, click: Option<&str>) -> (Value, bool, Vec<String>) {
         let ctx = egui::Context::default();
         let mut params = params.as_object().cloned().unwrap_or_default();
         let names = |_: Collection| Vec::new();
@@ -2911,8 +2698,8 @@ pub(crate) mod tests {
                     chosen: &[],
                 };
                 ui.vertical(|ui| {
-                    ui.set_max_width(crate::context::inner_width());
-                    changed |= show(ui, &Tokens::get(false), &cx, fields, &mut params).changed;
+                    ui.set_max_width(crate::look::inner_width());
+                    changed |= show(ui, &cx, fields, &mut params).changed;
                 });
             });
             out.textures_delta.clear();
@@ -2981,9 +2768,7 @@ pub(crate) mod tests {
     /// when the form names none); with none selected it fills nothing (asks/P1-2).
     #[test]
     fn a_topology_name_is_picked_from_the_selection() {
-        use crate::selection::{Item, Mode, Selection};
-        let mut sel = Selection::default();
-        sel.apply([Item::Geometry(fieldcraft_model::GeometryRef::face("Plate", "F3").unwrap())], Mode::Replace);
+        let mut sel = vec![fieldcraft_model::GeometryRef::face("Plate", "F3").unwrap()];
         let (after, changed, _) = edit(FACE, json!({}), Some(&sel), Some("Pick"));
         assert!(changed && after["face"] == "F3" && after["body"] == "Plate", "{after}");
         let (after, changed, _) = edit(FACE, json!({"body": "Post"}), Some(&sel), Some("Pick"));
@@ -2998,11 +2783,9 @@ pub(crate) mod tests {
     /// form's Body (review no-JSON 1).
     #[test]
     fn a_nested_topology_name_is_picked_from_the_forms_body() {
-        use crate::selection::{Item, Mode, Selection};
         let form = fieldcraft_engine::find_command("mesh.hex.project").and_then(|c| c.form).expect("mesh.hex.project has a form");
         let selected = |body: &str| {
-            let mut sel = Selection::default();
-            sel.apply([Item::Geometry(fieldcraft_model::GeometryRef::face(body, "F3").unwrap())], Mode::Replace);
+            let mut sel = vec![fieldcraft_model::GeometryRef::face(body, "F3").unwrap()];
             sel
         };
         let (plate, ball) = (selected("Plate"), selected("Ball"));
@@ -3022,9 +2805,7 @@ pub(crate) mod tests {
     /// is selected.
     #[test]
     fn a_refused_pick_says_why() {
-        use crate::selection::{Item, Mode, Selection};
-        let mut sel = Selection::default();
-        sel.apply([Item::Geometry(fieldcraft_model::GeometryRef::face("Plate", "F3").unwrap())], Mode::Replace);
+        let mut sel = vec![fieldcraft_model::GeometryRef::face("Plate", "F3").unwrap()];
         let face = schema::Side3::Face;
         assert_eq!(topology_pick(Some(&sel), face, Some("Ball")), Err("F3 is a face of Plate; this takes a face of Ball".to_string()));
         assert_eq!(topology_pick(None, face, Some("Ball")), Err("Select one face of Ball in the view".to_string()));
@@ -3130,7 +2911,7 @@ pub(crate) mod tests {
         let mut params = schema::prefill(form, &json!({})).as_object().cloned().unwrap_or_default();
         let names = |_: Collection| Vec::new();
         let touched = BTreeSet::new();
-        let width = crate::context::inner_width();
+        let width = crate::look::inner_width();
         let mut used = 0.0;
         let mut browse_pos = None;
         let mut clicked = None;
@@ -3163,7 +2944,7 @@ pub(crate) mod tests {
                 };
                 ui.vertical(|ui| {
                     ui.set_max_width(width);
-                    let outcome = show(ui, &Tokens::get(false), &cx, form, &mut params);
+                    let outcome = show(ui, &cx, form, &mut params);
                     used = ui.min_rect().width();
                     if outcome.browse.is_some() {
                         clicked = outcome.browse;
@@ -3207,7 +2988,7 @@ pub(crate) mod tests {
                     hidden: &[],
                     chosen: &[],
                 };
-                show(ui, &Tokens::get(false), &cx, form, &mut params);
+                show(ui, &cx, form, &mut params);
             });
             out.textures_delta.clear();
             out.shapes
@@ -3276,8 +3057,8 @@ pub(crate) mod tests {
                     chosen: &[],
                 };
                 ui.vertical(|ui| {
-                    ui.set_max_width(crate::context::inner_width());
-                    show(ui, &Tokens::get(false), &cx, fields, &mut params);
+                    ui.set_max_width(crate::look::inner_width());
+                    show(ui, &cx, fields, &mut params);
                 });
             });
             out.textures_delta.clear();
@@ -3438,11 +3219,7 @@ pub(crate) mod tests {
         assert!(changed);
         assert_eq!(after_add["boundaries"][0]["faces"], json!([{}]));
 
-        let mut sel = crate::selection::Selection::default();
-        sel.apply(
-            [crate::selection::Item::Geometry(fieldcraft_model::GeometryRef::face("Wake", "F1:left").unwrap())],
-            crate::selection::Mode::Replace,
-        );
+        let mut sel = vec![fieldcraft_model::GeometryRef::face("Wake", "F1:left").unwrap()];
         let (after_sel, changed, _) =
             edit(fields, json!({"name": "Wake", "boundaries": [{"condition": {"type": "wall"}}]}), Some(&sel), Some("Use selection (1 face)"));
         assert!(changed);
@@ -3455,10 +3232,7 @@ pub(crate) mod tests {
         assert!(texts_dup.iter().any(|t| t == "Add selection (0 faces)"), "{texts_dup:?}");
 
         // Selecting a new face on a populated list appends it without dropping the existing entry.
-        sel.apply(
-            [crate::selection::Item::Geometry(fieldcraft_model::GeometryRef::face("Wake", "F2:right").unwrap())],
-            crate::selection::Mode::Replace,
-        );
+        sel = vec![fieldcraft_model::GeometryRef::face("Wake", "F2:right").unwrap()];
         let (after_add_sel, changed_add_sel, _) = edit(fields, after_sel, Some(&sel), Some("Add selection (1 face)"));
         assert!(changed_add_sel);
         assert_eq!(after_add_sel["boundaries"][0]["faces"], json!([{"body": "Wake", "face": "F1:left"}, {"body": "Wake", "face": "F2:right"}]));
@@ -3471,14 +3245,8 @@ pub(crate) mod tests {
             1,
         )
         .req()];
-        let mut two = crate::selection::Selection::default();
-        two.apply(
-            [
-                crate::selection::Item::Geometry(fieldcraft_model::GeometryRef::face("Wake", "F1:left").unwrap()),
-                crate::selection::Item::Geometry(fieldcraft_model::GeometryRef::face("Wake", "F2:right").unwrap()),
-            ],
-            crate::selection::Mode::Replace,
-        );
+        let two =
+            vec![fieldcraft_model::GeometryRef::face("Wake", "F1:left").unwrap(), fieldcraft_model::GeometryRef::face("Wake", "F2:right").unwrap()];
         let (after_cap, changed_cap, texts_cap) = edit(CAPPED, json!({}), Some(&two), Some("Use selection (2 faces)"));
         assert!(!changed_cap);
         assert_eq!(after_cap, json!({}));

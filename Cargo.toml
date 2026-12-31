@@ -27,6 +27,8 @@ fieldcraft-fv = { path = "crates/fv" }
 fieldcraft-explicit = { path = "crates/explicit" }
 fieldcraft-lbm = { path = "crates/lbm" }
 fieldcraft-engine = { path = "crates/engine" }
+fieldcraft-forms = { path = "crates/forms" }
+fieldcraft-library = { path = "crates/library" }
 fieldcraft-testkit = { path = "crates/testkit" }
 fieldcraft-render = { path = "crates/render" }
 fieldcraft-ui-egui = { path = "crates/ui-egui" }

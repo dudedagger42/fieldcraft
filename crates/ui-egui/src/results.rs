@@ -20,16 +20,13 @@ use fieldcraft_render::{DisplayMesh, Scene, Vec3};
 
 use crate::Style;
 use crate::theme::{Tokens, rgb};
+pub use fieldcraft_forms::words::number;
 
 /// Animation frames per cycle, and the cycle's length in seconds.
 pub const FRAMES: u64 = 24;
 pub const PERIOD: f64 = 2.0;
-/// Significant digits of the numbers the results show.
-const DIGITS: i32 = 4;
 /// A value below this fraction of the largest it is read with is round-off, shown as 0.
 const ROUND_OFF: f64 = 1e-9; // unit-factors: relative to the largest value
-/// Magnitudes written as plain decimals; others in scientific notation.
-const PLAIN: std::ops::Range<f64> = 1e-3..1e6; // unit-factors: magnitudes of a written number
 
 /// A contour plot: its field, bands, extremes and the value at every node.
 #[derive(Clone, Debug, PartialEq)]
@@ -574,38 +571,6 @@ fn contour_scene(s: &mut Scene, plot: &Plot, style: Style, show: crate::scene::S
         let at = |l: u32| c.drawn_at(nodes, l);
         let field = fieldcraft_engine::view::CapField { at: &at, bands: &c.bands, color: &color };
         fieldcraft_engine::view::cut_scene(s, x, &plot.display, show, plane, Some(field), &palette);
-    }
-}
-
-/// A number as the results show it (legend, probe, reaction sums, solve summary): four
-/// significant digits, thousands separators, scientific notation when very large or small.
-pub fn number(v: f64) -> String {
-    if v.is_infinite() {
-        // A factor of safety where nothing is stressed.
-        return if v > 0.0 { "∞" } else { "-∞" }.into();
-    }
-    if v.is_nan() {
-        return "—".into();
-    }
-    let a = v.abs();
-    if a == 0.0 {
-        return "0".into();
-    }
-    if !PLAIN.contains(&a) {
-        return format!("{:.*e}", (DIGITS - 1) as usize, v);
-    }
-    let decimals = (DIGITS - 1 - a.log10().floor() as i32).clamp(0, 6) as usize;
-    let text = format!("{v:.decimals$}");
-    // Rounding can make it -0.000.
-    if text.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') {
-        return "0".into();
-    }
-    let (sign, digits) = text.strip_prefix('-').map_or(("", text.as_str()), |d| ("-", d));
-    let (whole, fraction) = digits.split_once('.').map_or((digits, None), |(w, f)| (w, Some(f)));
-    let grouped = fieldcraft_engine::grouped(whole);
-    match fraction {
-        Some(f) => format!("{sign}{grouped}.{f}"),
-        None => format!("{sign}{grouped}"),
     }
 }
 

@@ -34,15 +34,15 @@ struct Ink {
 }
 
 impl Ink {
-    fn of(ui: &Ui) -> Ink {
-        let t = crate::theme::Tokens::get(ui.visuals().dark_mode);
+    fn of() -> Ink {
+        let t = solidcraft_theme::Tokens::get();
         Ink {
-            ground: solidcraft_theme::Tokens::get().dialog_body.to_opaque(),
+            ground: t.dialog_body.to_opaque(),
             part: t.accent_soft,
             outline: t.text,
             grid: t.text_dim.gamma_multiply(0.55),
             accent: t.accent,
-            warm: t.warm,
+            warm: t.warning,
             peak: t.error,
         }
     }
@@ -225,13 +225,13 @@ const PICTURES: [(&str, fn(&Board, &Ink)); 4] =
 /// Take room for the picture `name` across the width there is ([`MOST_WIDTH`] at most) and draw
 /// it there on its own ground, published as `form:picture:<name>`. A name that is no picture's
 /// takes no room.
-pub(crate) fn show(ui: &mut Ui, name: &str) {
+pub fn show(ui: &mut Ui, name: &str) {
     let Some((_, draw)) = PICTURES.iter().find(|(n, _)| *n == name) else { return };
     let width = ui.available_width();
     let width = if width.is_finite() { width.clamp(1.0, MOST_WIDTH) } else { MOST_WIDTH };
     let (room, _) = ui.allocate_exact_size(vec2(width, width * HEIGHT / WIDTH), egui::Sense::hover());
     solidcraft_ui_registry::publish_rect(&format!("form:picture:{name}"), room);
-    let ink = Ink::of(ui);
+    let ink = Ink::of();
     let board = Board { painter: ui.painter().with_clip_rect(room.intersect(ui.clip_rect())), origin: room.min, scale: width / WIDTH };
     board.painter.rect_filled(room, 0.0, ink.ground);
     draw(&board, &ink);

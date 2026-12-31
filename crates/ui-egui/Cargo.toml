@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 fieldcraft-model = { workspace = true }
 fieldcraft-engine = { workspace = true }
+fieldcraft-forms = { workspace = true }
 fieldcraft-render = { workspace = true }
 fieldcraft-explicit = { workspace = true }
 fieldcraft-geometry = { workspace = true }
@@ -42,3 +43,6 @@ fieldcraft-spacemouse = { workspace = true }
 fontdb = { workspace = true }
 skrifa = { workspace = true }
 fieldcraft-spacemouse-hid = { workspace = true }
+
+[dev-dependencies]
+fieldcraft-forms = { workspace = true, features = ["test-support"] }

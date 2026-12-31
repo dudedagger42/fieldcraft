@@ -35,14 +35,11 @@ pub mod control;
 pub mod describe;
 pub mod dock;
 mod document;
-pub mod elide;
 mod external_results;
 pub mod feature_graph;
-pub mod fields;
 pub mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod fonts;
-pub mod form;
 pub mod frame;
 pub mod framing;
 pub mod gpu;
@@ -65,7 +62,6 @@ pub mod panels;
 mod parts;
 pub mod path_panel;
 mod pick_form;
-mod pictures;
 pub mod privacy;
 pub mod reply;
 pub mod report;
@@ -91,6 +87,9 @@ pub mod toolbar;
 pub mod updates;
 pub mod viewport;
 pub mod workspace_mode;
+
+pub use fieldcraft_forms::look::command_label;
+pub use fieldcraft_forms::{elide, fields, form};
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -4867,11 +4866,6 @@ impl ModelApp {
             _ => false,
         }
     }
-}
-
-/// A command's name as people see it (its label).
-pub fn command_label(id: &str) -> &str {
-    fieldcraft_engine::find_command(id).map_or(id, |c| c.label)
 }
 
 /// What a probe of `node` read (`solve.probe`'s reply), as (what, value) rows with units from

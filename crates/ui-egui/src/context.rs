@@ -14,14 +14,14 @@ use serde_json::Value;
 use crate::browser::Def;
 use crate::theme::Tokens;
 use crate::{ModelApp, selection};
+pub use fieldcraft_forms::look::FORM_WIDTH;
+pub(crate) use fieldcraft_forms::look::inner_width;
+pub(crate) use fieldcraft_forms::words::value_text;
 use solidcraft_ui_kit as kit;
 use solidcraft_ui_kit::BackingTooltipExt as _;
 
 /// The Inspector card's width.
 pub const WIDTH: f32 = 310.0;
-
-/// The left column's width while a form stands in it (the approved "Where a form opens" screen).
-pub const FORM_WIDTH: f32 = 280.0;
 
 /// A form card docked in the left column at `bounds`: the kit's card frame on an area of exactly
 /// [`FORM_WIDTH`], as tall as the column. An egui window would take its contents' width (a
@@ -356,13 +356,6 @@ pub fn panel(app: &mut ModelApp, ui: &mut egui::Ui) {
     if !takes_left_column(app) {
         ctx.request_repaint();
     }
-}
-
-/// The width inside a card's border and body margins, where a form's fields are laid out (the
-/// tests draw fields at it). Fields wider than this would widen the card past [`FORM_WIDTH`].
-pub(crate) fn inner_width() -> f32 {
-    let t = solidcraft_theme::Tokens::get();
-    FORM_WIDTH - 2.0 * (t.space_12 + t.primary_border(t.dialog_border).width)
 }
 
 /// A card's body.
@@ -719,12 +712,12 @@ fn form(app: &mut ModelApp, ui: &mut egui::Ui, t: &Tokens, bounds: Rect, anchor:
                         Some(i) => fields.split_at(i),
                         None => (fields, &[][..]),
                     };
-                    let mut out = crate::form::show(ui, t, &cx, first, &mut obj);
+                    let mut out = crate::form::show(ui, &cx, first, &mut obj);
                     if divides {
                         rows_changed |= crate::pick_form::constraint_row(ui, fields, &mut obj);
                     }
                     if !rest.is_empty() {
-                        merge(&mut out, crate::form::show(ui, t, &cx, rest, &mut obj));
+                        merge(&mut out, crate::form::show(ui, &cx, rest, &mut obj));
                     }
                     if hex {
                         rows_changed |= crate::mesher_form::method_changed(&mut obj, crate::mesher_form::chosen(given));
@@ -739,7 +732,7 @@ fn form(app: &mut ModelApp, ui: &mut egui::Ui, t: &Tokens, bounds: Rect, anchor:
                             if sphere {
                                 let ratio: Vec<&str> = fields.iter().map(|f| f.key).filter(|k| *k != "sphere_cube_ratio").collect();
                                 let cx = crate::form::Context { hidden: &ratio, picked: cx.picked.clone(), ..cx };
-                                merge(&mut out, crate::form::show(ui, t, &cx, fields, &mut obj));
+                                merge(&mut out, crate::form::show(ui, &cx, fields, &mut obj));
                             }
                         }
                         let clicks = crate::mesher_form::hex_boxes(ui, card, active_slot, refusal.as_ref(), t.accent, t.accent_ink);
@@ -782,7 +775,7 @@ fn form(app: &mut ModelApp, ui: &mut egui::Ui, t: &Tokens, bounds: Rect, anchor:
                         let keep_open = ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
                         if crate::mesher_form::advanced_fold(ui, form_id, keep_open) {
                             let cx = crate::form::Context { hidden: &left_out, ..cx };
-                            let under = crate::form::show(ui, t, &cx, fields, &mut obj);
+                            let under = crate::form::show(ui, &cx, fields, &mut obj);
                             ui.data_mut(|d| d.insert_temp(held, under.invalid > 0));
                             merge(&mut out, under);
                         }
@@ -1090,59 +1083,6 @@ fn property_grid(ui: &mut egui::Ui, id: &str, rows: &[(String, String)]) {
             }
         });
     });
-}
-
-/// A field's value as short words, never JSON: numbers as [`crate::describe::quantity`], strings
-/// as they are, lists as their items (a list of lists as its rows in parentheses; a list of
-/// objects, or one nested too deep, as its count), objects as `key value` pairs; long text is
-/// shortened.
-pub(crate) fn value_text(v: &Value) -> String {
-    const MAX: usize = 160;
-    let s = words(v, 0);
-    // An object's text starts with its first key: a sentence.
-    let s = match v {
-        Value::Object(_) => {
-            let mut c = s.chars();
-            c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-        }
-        _ => s,
-    };
-    crate::elide::words(&s, MAX).into_owned()
-}
-
-/// Lists longer than this show their length and first items.
-const LIST: usize = 12;
-/// Nesting worded at most; a deeper list or object is given by its count.
-const DEPTH: usize = 2;
-
-fn words(v: &Value, depth: usize) -> String {
-    let count = |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
-    // A nested list or object is bracketed by parentheses, so its commas stay its own.
-    let nested = |x: &Value| match x {
-        Value::Array(a) if !a.is_empty() && depth + 1 < DEPTH && !a.iter().any(Value::is_object) => format!("({})", words(x, depth + 1)),
-        Value::Object(o) if !o.is_empty() && depth + 1 < DEPTH => format!("({})", words(x, depth + 1)),
-        _ => words(x, depth + 1),
-    };
-    match v {
-        Value::Null => "—".into(),
-        Value::Bool(b) => (if *b { "yes" } else { "no" }).into(),
-        Value::Number(n) => n.as_f64().map_or_else(|| n.to_string(), crate::describe::quantity),
-        Value::String(s) => s.clone(),
-        Value::Array(a) if a.is_empty() => "none".into(),
-        Value::Array(a) if depth >= DEPTH || a.iter().any(Value::is_object) => count(a.len(), "item"),
-        Value::Array(a) => {
-            let first: Vec<String> = a.iter().take(LIST).map(nested).collect();
-            if a.len() > LIST { format!("{} items: {}, …", a.len(), first.join(", ")) } else { first.join(", ") }
-        }
-        Value::Object(o) if o.is_empty() => "none".into(),
-        Value::Object(o) if depth >= DEPTH => count(o.len(), "field"),
-        // Pairs are split by semicolons, so only an object value needs its parentheses.
-        Value::Object(o) => o
-            .iter()
-            .map(|(k, x)| format!("{} {}", k.replace('_', " "), if x.is_object() { nested(x) } else { words(x, depth + 1) }))
-            .collect::<Vec<_>>()
-            .join("; "),
-    }
 }
 
 /// The icon of form `command`'s header with `given` typed: a step form's follows the procedure
@@ -2163,15 +2103,15 @@ mod tests {
         seen
     }
 
-    /// The forms holding every shape of field ([`crate::form::tests::representatives`]: each
+    /// The forms holding every shape of field ([`fieldcraft_forms::examples::representatives`]: each
     /// kind, both sides of every name-or, every kind of option and variant), each with a value
     /// in every field, show no JSON text and no command id in their card as a window shows it.
     /// An empty field draws nothing, so it would hide a value shown as JSON text. A field
-    /// scrolled out of the card is drawn by `form::tests::every_field_has_a_widget`, which
+    /// scrolled out of the card is drawn by `every_field_has_a_widget` of the forms crate, which
     /// checks every example of every form's fields for JSON text.
     #[test]
     fn no_form_shows_json_or_a_command_id() {
-        let seen = json_or_ids_shown(crate::form::tests::representatives());
+        let seen = json_or_ids_shown(fieldcraft_forms::examples::representatives());
         assert!(seen.is_empty(), "{} texts:\n{}", seen.len(), seen.join("\n"));
     }
 
@@ -2183,7 +2123,7 @@ mod tests {
         let all = fieldcraft_engine::commands()
             .iter()
             .filter_map(|c| c.form.filter(|f| !f.is_empty()).map(|f| (c, f)))
-            .flat_map(|(c, f)| crate::form::tests::examples(f).into_iter().map(move |e| (c, e)));
+            .flat_map(|(c, f)| fieldcraft_forms::examples::examples(f).into_iter().map(move |e| (c, e)));
         let seen = json_or_ids_shown(all);
         assert!(seen.is_empty(), "{} texts:\n{}", seen.len(), seen.join("\n"));
     }

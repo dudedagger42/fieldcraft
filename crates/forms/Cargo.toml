@@ -1,0 +1,23 @@
+[package]
+name = "fieldcraft-forms"
+description = "FieldCraft's command forms, drawn from their parameter schemas: usable in any egui window that has the kit's look"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Example values for every form and helpers to draw a frame, for the tests of what shows forms.
+test-support = []
+
+[dependencies]
+egui = { workspace = true }
+# By path without the engine's defaults, as `fieldcraft-library` has it: a host brings its own.
+fieldcraft-engine = { path = "../engine", default-features = false }
+fieldcraft-model = { workspace = true }
+serde_json = { workspace = true }
+solidcraft-theme = { workspace = true }
+solidcraft-ui-kit = { workspace = true }
+solidcraft-ui-registry = { workspace = true }

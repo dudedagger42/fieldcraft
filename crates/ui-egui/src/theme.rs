@@ -12,6 +12,7 @@
 
 use egui::Color32;
 use fieldcraft_engine::view::Palette;
+pub use fieldcraft_forms::look::label_font;
 use fieldcraft_model::ElementKind;
 use fieldcraft_render::Rgb;
 use fieldcraft_render::glyphs::GlyphColors;
@@ -551,13 +552,6 @@ impl Tokens {
 /// A colour for the renderer.
 pub fn rgb(c: Color32) -> Rgb {
     Rgb(c.r(), c.g(), c.b())
-}
-
-/// The label font at `size`: the kit's semibold once the context has it (fonts set with [`apply`]
-/// take effect from the next pass), the default proportional font until then.
-pub fn label_font(ctx: &egui::Context, size: f32) -> egui::FontId {
-    let font = type_face::semibold(size);
-    if ctx.fonts(|f| f.families().contains(&font.family)) { font } else { egui::FontId::proportional(size) }
 }
 
 /// The ids FieldCraft words its own way although the kit's shared catalogue has them: the window

@@ -72,8 +72,12 @@ pub const TABLE: &[(&str, Class)] = &[
     // SolidCraft's shared crate through the UI kit, which brings egui and wgpu, so it sits with
     // the UI that uses it.
     ("spacemouse-hid", Class::Layer(7)),
+    // The command forms, for the window and for a program that embeds FieldCraft.
+    ("forms", Class::Layer(7)),
     ("ui-egui", Class::Layer(7)),
     ("mcp", Class::Layer(7)),
+    // What a program that embeds FieldCraft depends on.
+    ("library", Class::Layer(7)),
     ("testkit", Class::Testkit),
     // apps and tooling
     ("fieldcraft", Class::Exempt),
@@ -91,6 +95,9 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["solver", "fv"],
     // The window draws through the GPU crate's pipelines.
     &["gpu", "ui-egui"],
+    // The window and a program that embeds FieldCraft draw the same forms.
+    &["forms", "ui-egui"],
+    &["forms", "library"],
     // The MCP server's headless screenshots draw with them too.
     &["gpu", "mcp"],
     // The lattice Boltzmann GPU backend opens its device with the GPU crate's adapter policy.
@@ -145,12 +152,16 @@ pub const SOLIDCRAFT_SPACE_MOUSE: (&str, &str) = ("spacemouse-hid", "solidcraft-
 /// direct dependency of any FieldCraft crate, the geometry gateway and the UI included.
 pub const SOLIDCRAFT_SPACE_MOUSE_CRATE: &str = "solidcraft-space-mouse";
 
+/// The command forms are part of that interface in a crate of their own: the kit, its tokens and its
+/// widget registry are all they use.
+const SOLIDCRAFT_UI_FORMS: (&str, &[&str]) = ("forms", &["solidcraft-ui-kit", "solidcraft-theme", "solidcraft-ui-registry"]);
+
 /// Whether `krate` (short name) may depend on the SolidCraft crate `dep`. The ban on
 /// [`SOLIDCRAFT_SPACE_MOUSE_CRATE`] comes before every exemption.
 fn may_use_solidcraft(krate: &str, dep: &str) -> bool {
     dep != SOLIDCRAFT_SPACE_MOUSE_CRATE
         && (krate == SOLIDCRAFT_GATEWAY
-            || (krate == SOLIDCRAFT_UI_KIT.0 && SOLIDCRAFT_UI_KIT.1.contains(&dep))
+            || [SOLIDCRAFT_UI_KIT, SOLIDCRAFT_UI_FORMS].iter().any(|(user, used)| krate == *user && used.contains(&dep))
             || (krate, dep) == SOLIDCRAFT_SPACE_MOUSE)
 }
 

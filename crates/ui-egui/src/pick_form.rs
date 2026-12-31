@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use solidcraft_ui_kit as kit;
 
 use crate::selection::{SizeRegion, Target};
+pub(crate) use fieldcraft_forms::look::options_row;
 
 /// Whether command `id`'s form takes a division by count or size (the edge seeds).
 pub(crate) fn divides(id: &str) -> bool {
@@ -69,18 +70,6 @@ pub(crate) fn chosen(id: &str, params: &Map<String, Value>) -> Vec<&'static str>
         r @ (SizeRegion::Box | SizeRegion::Sphere) => vec![r.key()],
         _ => Vec::new(),
     }
-}
-
-/// A row of options under its small label: `labels`, the one at `index` highlighted; the one
-/// clicked, if any.
-pub(crate) fn options_row(ui: &mut egui::Ui, label: &str, labels: &[&str], targets: &[&str], index: usize) -> Option<usize> {
-    crate::set_form::small_label(ui, label);
-    let mut chosen = index;
-    let enabled = vec![true; labels.len()];
-    let config = kit::Segments { targets, enabled: &enabled, small: true, intrinsic: true, ..Default::default() };
-    let id = targets.first().copied().unwrap_or(label);
-    let clicked = ui.push_id(id, |ui| kit::segmented(ui, &mut chosen, labels, config)).inner;
-    (clicked && chosen != index).then_some(chosen)
 }
 
 /// A local size's Region row: Faces, Bodies, Box or Sphere. Choosing one clears the others'

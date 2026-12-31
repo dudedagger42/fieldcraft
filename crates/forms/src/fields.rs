@@ -391,12 +391,11 @@ mod tests {
     /// A pictured row's label is described to a screen reader by its help, as a plain row's is.
     #[test]
     fn a_pictured_rows_label_is_described_by_its_help() {
-        crate::theme::install_look();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 300.0))), ..Default::default() };
         let out = ctx.run_ui(raw, |ui| {
-            let s = crate::form::style(&crate::theme::Tokens::get(true), 120.0);
+            let s = crate::form::style(120.0);
             row(ui, &s, "Plain", false, "Its help", |_| ());
             pictured_row(ui, &s, "Pictured", false, "Its help", "grid.cell_size", |_| ());
         });
@@ -414,16 +413,15 @@ mod tests {
     /// A number field draws its unit inside its own rect, right of the typed value.
     #[test]
     fn a_number_field_holds_its_unit() {
-        crate::theme::install_look();
         let ctx = egui::Context::default();
         let mut field = egui::Rect::NOTHING;
-        let shapes = crate::components::test_support::frame(&ctx, 400.0, Vec::new(), |ui| {
+        let shapes = crate::test_support::frame(&ctx, 400.0, Vec::new(), |ui| {
             let id = Id::unique("field");
             number(ui, id, Some(12.0), "", false, 160.0, Some("mm"));
             field = ui.min_rect();
         });
         let text = |s: &str| {
-            crate::components::test_support::flat(&shapes).into_iter().find_map(|sh| match sh {
+            crate::test_support::flat(&shapes).into_iter().find_map(|sh| match sh {
                 egui::Shape::Text(t) if t.galley.text() == s => Some(t.galley.rect.translate(t.pos.to_vec2())),
                 _ => None,
             })
@@ -439,15 +437,14 @@ mod tests {
     /// (#1592); in the same unit the typed text stays.
     #[test]
     fn a_new_unit_drops_the_typed_text() {
-        crate::theme::install_look();
         let shown = |unit: &str| {
             let ctx = egui::Context::default();
             let id = Id::unique("modulus");
             ctx.data_mut(|d| d.insert_temp(id, Draft { text: "210 GPa".into(), over: Some(210000.0), unit: Some("MPa".into()) }));
-            let shapes = crate::components::test_support::frame(&ctx, 400.0, Vec::new(), |ui| {
+            let shapes = crate::test_support::frame(&ctx, 400.0, Vec::new(), |ui| {
                 number(ui, id, Some(210000.0), "", false, 160.0, Some(unit));
             });
-            crate::components::test_support::flat(&shapes)
+            crate::test_support::flat(&shapes)
                 .into_iter()
                 .filter_map(|sh| match sh {
                     egui::Shape::Text(t) => Some(t.galley.text().to_string()),

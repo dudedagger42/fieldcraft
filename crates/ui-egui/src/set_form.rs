@@ -13,6 +13,7 @@ use crate::ModelApp;
 use crate::selection::tools::{By, PLANNED, Part, grows, parse_ids};
 use crate::selection::{self, Filter, Item, Mode};
 use crate::theme::Tokens;
+use fieldcraft_forms::look::small_label;
 
 /// Whether command `id` opens this form.
 pub(crate) fn is_set_form(id: &str) -> bool {
@@ -571,12 +572,6 @@ pub(crate) fn offered_filter(app: &mut ModelApp) {
     }
 }
 
-/// A row's small label, on its own line above the row.
-pub(crate) fn small_label(ui: &mut egui::Ui, text: &str) {
-    let k = solidcraft_theme::Tokens::get();
-    ui.label(RichText::new(text).size(k.font_small).color(k.text_dim));
-}
-
 /// Draw the form in the left column `bounds`, filling it with its buttons at its foot; returns
 /// where it was drawn.
 pub(crate) fn show(app: &mut ModelApp, ui: &mut egui::Ui, t: &Tokens, bounds: Rect, anchor: egui::Pos2) -> Option<Rect> {
@@ -601,7 +596,7 @@ pub(crate) fn show(app: &mut ModelApp, ui: &mut egui::Ui, t: &Tokens, bounds: Re
         .body_height(Some(bounds.height()))
         .actions(crate::context::action_label(spec.id, editing), "Cancel");
     let heading = kit::FeatureOptions { icon: spec.id, title: &title, drag_key: "", moved: Vec2::ZERO, docked: anchor, apply_label: None };
-    let style = crate::form::style(t, crate::fields::label_width(ui, "Ids", false, false));
+    let style = crate::form::style(crate::fields::label_width(ui, "Ids", false, false));
     let mut out = (false, kit::Action::None);
     let mut renamed = None;
     let shown = crate::context::docked_card(&ctx, &card, egui::Id::unique(crate::context::FORM), bounds, |ui| {
