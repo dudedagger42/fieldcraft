@@ -1,0 +1,23 @@
+[package]
+name = "fieldcraft-library"
+description = "FieldCraft for a host program: the one crate a program that embeds FieldCraft depends on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# FieldCraft's command forms for the host's egui window, in the host's own theme.
+forms = ["dep:fieldcraft-forms"]
+
+# The engine and the geometry by path, not from the workspace table: that one keeps their defaults
+# (the kernel's own features, samples from scripts, the update check), and a host program brings
+# its own of each.
+[dependencies]
+fieldcraft-forms = { workspace = true, optional = true }
+fieldcraft-engine = { path = "../engine", default-features = false }
+fieldcraft-geometry = { path = "../geometry", default-features = false, features = ["host"] }
+fieldcraft-model = { workspace = true }
+fieldcraft-render = { workspace = true }
