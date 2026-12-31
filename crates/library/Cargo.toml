@@ -19,5 +19,6 @@ forms = ["dep:fieldcraft-forms"]
 fieldcraft-forms = { workspace = true, optional = true }
 fieldcraft-engine = { path = "../engine", default-features = false }
 fieldcraft-geometry = { path = "../geometry", default-features = false, features = ["host"] }
+fieldcraft-lbm = { workspace = true }
 fieldcraft-model = { workspace = true }
 fieldcraft-render = { workspace = true }

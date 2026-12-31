@@ -21,5 +21,6 @@ pub use fieldcraft_engine as engine;
 #[cfg(feature = "forms")]
 pub use fieldcraft_forms as forms;
 pub use fieldcraft_geometry as geometry;
+pub use fieldcraft_lbm as lbm;
 pub use fieldcraft_model as model;
 pub use fieldcraft_render as render;
