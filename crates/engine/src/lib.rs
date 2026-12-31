@@ -61,6 +61,13 @@ use serde_json::Value;
 
 use crate::history::History;
 
+/// The version models and reports record: the one the build was packaged as (`FIELDCRAFT_VERSION`,
+/// which carries a nightly's suffix), else the crate version; the updater's `VERSION` is the same.
+pub const VERSION: &str = match option_env!("FIELDCRAFT_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum EngineError {
     #[error("unknown command `{0}`")]

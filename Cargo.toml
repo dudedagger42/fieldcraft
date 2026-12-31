@@ -14,7 +14,8 @@ repository = "https://github.com/tangency-labs/fieldcraft"
 # internal
 fieldcraft-model = { path = "crates/model" }
 fieldcraft-parallel = { path = "crates/parallel" }
-fieldcraft-geometry = { path = "crates/geometry" }
+# Without its default `kernel`: the engine's defaults turn it on (crates/geometry/Cargo.toml).
+fieldcraft-geometry = { path = "crates/geometry", default-features = false }
 fieldcraft-mesh = { path = "crates/mesh" }
 fieldcraft-decks = { path = "crates/decks" }
 fieldcraft-io = { path = "crates/io" }
@@ -113,9 +114,9 @@ skrifa = { version = "0.44", default-features = false, features = ["std"] }
 # modelling kernel is solidcore (Apache-2.0), vendored in SolidCraft's repository. Only
 # crates/geometry uses it (docs/adr/0001-libraries.md).
 solidcraft-geom = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0" }
-solidcraft-kernel = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0" }
-solidcraft-doc = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0" }
-solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0" }
+solidcraft-kernel = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0", default-features = false }
+solidcraft-doc = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0", default-features = false }
+solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", tag = "v0.72.0", default-features = false }
 # Runs SolidCraft command scripts (the test corpus recipes); only behind fieldcraft-geometry's
 # `scripts` feature. Without its default `plugins` feature (from v0.42, a sandboxed WebAssembly
 # plugin host on wasmtime): the recipes are plain command scripts and never load a plugin.

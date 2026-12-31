@@ -8,10 +8,19 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["kernel", "scripts", "updates"]
+# SolidCraft's crates with their own defaults (fieldcraft-geometry's `kernel`).
+kernel = ["fieldcraft-geometry/kernel"]
+# Samples build their geometry from SolidCraft scripts (sample.rs). It needs SolidCraft's command
+# engine, so a program that engine is part of leaves it out: the samples with a design then refuse.
+scripts = ["fieldcraft-geometry/scripts"]
+# `app.update.check`; without it the command refuses and no network code is built.
+updates = ["dep:fieldcraft-update"]
+
 [dependencies]
 fieldcraft-model = { workspace = true }
-# Samples build their geometry from SolidCraft scripts (sample.rs).
-fieldcraft-geometry = { workspace = true, features = ["scripts"] }
+fieldcraft-geometry = { workspace = true }
 fieldcraft-mesh = { workspace = true }
 fieldcraft-io = { workspace = true }
 fieldcraft-decks = { workspace = true }
@@ -34,7 +43,7 @@ log = { workspace = true }
 # Portable maths for the hex planner (plan.rs), which sizes and places blocks (#115).
 libm = { workspace = true }
 # app.update.check (docs/updates.md); the browser build has no update check.
-fieldcraft-update = { workspace = true }
+fieldcraft-update = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 sysinfo = { workspace = true }

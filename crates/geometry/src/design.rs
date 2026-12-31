@@ -252,6 +252,68 @@ pub(crate) fn rebuild(doc: &Document) -> Result<Design> {
     rebuild_with_body_names(doc, BodyNames::Design)
 }
 
+#[cfg(feature = "host")]
+impl Design {
+    /// The design of a document the host program has already evaluated: the bodies are `model`'s
+    /// own (shared, not rebuilt), named and placed as [`open_design`] names and places them.
+    /// `model` must be the evaluation of `doc` as it is now.
+    pub fn from_evaluated(doc: &Document, model: &Model) -> Result<Design> {
+        from_model(doc, model, BodyNames::Design)
+    }
+
+    /// The body `name` as plain data, exactly as it is; `None` when the design has none. Merged and
+    /// cut faces are not carried: only a body as the design has it can be given away.
+    pub fn body_data(&self, name: &str) -> Option<Result<BodyData>> {
+        let shape = self.body(name)?;
+        if !shape.face_map.is_empty() || !shape.cuts.is_empty() {
+            return Some(Err(crate::Error::Invalid(format!("{name} has merged or split faces, which cannot be handed over"))));
+        }
+        let brep = guard("encode body", || solidcraft_kernel::encode_native_body(&shape.body));
+        let faces = shape.faces.iter().map(|f| (f.name.clone(), f.exact)).collect();
+        Some(brep.map(|brep| BodyData { name: name.to_owned(), faces, brep }).map_err(Into::into))
+    }
+
+    /// The design of bodies given as data, under the names they had. It has no timeline.
+    pub fn from_bodies(name: &str, data: Vec<BodyData>) -> Result<Design> {
+        let mut bodies = Vec::with_capacity(data.len());
+        for d in data {
+            let body = guard("decode body", || solidcraft_kernel::decode_native_body(&d.brep))?;
+            if body.face_count() != d.faces.len() {
+                return Err(crate::Error::Invalid(format!("{} has {} faces and {} face names", d.name, body.face_count(), d.faces.len())));
+            }
+            let faces = d.faces.into_iter().map(|(name, exact)| Face { name, exact, members: Vec::new(), kept_surface: None }).collect();
+            bodies.push(Shape { name: d.name, body, faces, face_map: Vec::new(), cuts: Vec::new(), color: None });
+        }
+        Ok(Design {
+            name: name.to_owned(),
+            source: std::sync::Arc::new(bodies.clone()),
+            opened: std::sync::Arc::new(bodies.clone()),
+            bodies,
+            errors: Vec::new(),
+            cuts: Vec::new(),
+            source_instances: Default::default(),
+            instances: Vec::new(),
+            instance_warnings: Vec::new(),
+            history: None,
+            defeat: None,
+            mids: Vec::new(),
+            built: Default::default(),
+        })
+    }
+}
+
+/// A body as plain data, for another process of the same build.
+#[cfg(feature = "host")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyData {
+    pub name: String,
+    /// By face index: the persistent name, and whether it follows the recorded history
+    /// ([`Face::exact`]).
+    pub faces: Vec<(String, bool)>,
+    /// The exact solid in the kernel's own format.
+    pub brep: Vec<u8>,
+}
+
 enum BodyNames {
     Design,
     Exchange,
@@ -263,6 +325,10 @@ fn rebuild_with_body_names(doc: &Document, naming: BodyNames) -> Result<Design> 
         m.evaluate(doc);
         Ok(m)
     })?;
+    from_model(doc, &model, naming)
+}
+
+fn from_model(doc: &Document, model: &Model, naming: BodyNames) -> Result<Design> {
     // Placed in the world: a component's bodies through every occurrence of it (an instance is a
     // body of its own, named after its occurrence path), as SolidCraft displays and exports them.
     let state = guard("place components", || {

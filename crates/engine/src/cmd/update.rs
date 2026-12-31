@@ -29,12 +29,17 @@ pub fn enable_checks(on: bool) {
     ENABLED.store(on, Ordering::SeqCst);
 }
 
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "updates")))]
+fn check(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(EngineError::Params("this build has no update check: the program FieldCraft is part of updates it".into()))
+}
+
 #[cfg(target_arch = "wasm32")]
 fn check(_: &mut Session, _: &Value) -> Result<Value> {
     Err(EngineError::Params("not in the browser: the web app offers Reload to update when a new version is deployed".into()))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
 fn check(_: &mut Session, _: &Value) -> Result<Value> {
     if !ENABLED.load(Ordering::SeqCst) {
         return Err(EngineError::Params("update checks are off in this session (the desktop app and fieldcraft-cli check for updates)".into()));
@@ -44,7 +49,7 @@ fn check(_: &mut Session, _: &Value) -> Result<Value> {
     Ok(check.to_json(asset.as_deref()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "updates"))]
 mod tests {
     use serde_json::json;
 

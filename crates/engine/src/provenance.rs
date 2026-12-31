@@ -45,7 +45,7 @@ pub fn register(build: Build) {
 pub fn build() -> Value {
     let b = BUILD.get().copied().unwrap_or_default();
     json!({
-        "version": fieldcraft_update::VERSION,
+        "version": crate::VERSION,
         "commit": b.commit,
         "modified": b.modified,
         "target": b.target,
@@ -88,7 +88,7 @@ mod tests {
     fn app_version_has_every_field() {
         let mut s = Session::default();
         let v = s.execute("app.version", &json!({})).unwrap();
-        assert_eq!(v["version"], fieldcraft_update::VERSION);
+        assert_eq!(v["version"], crate::VERSION);
         for key in ["commit", "modified", "target", "profile", "rustc"] {
             assert!(v.get(key).is_some(), "{key}: {v}");
         }

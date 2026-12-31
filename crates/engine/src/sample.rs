@@ -48,10 +48,20 @@ impl Sample {
     /// is unnamed); `None` for a sample without one.
     pub(crate) fn open_design(&self) -> Result<Option<fieldcraft_geometry::Design>> {
         let Some(recipe) = self.design else { return Ok(None) };
-        let mut design = fieldcraft_geometry::open_design(&fieldcraft_geometry::script_design(recipe)?)?;
+        let mut design = build_design(recipe)?;
         design.name = self.label.to_string();
         Ok(Some(design))
     }
+}
+
+#[cfg(feature = "scripts")]
+fn build_design(recipe: &str) -> Result<fieldcraft_geometry::Design> {
+    Ok(fieldcraft_geometry::open_design(&fieldcraft_geometry::script_design(recipe)?)?)
+}
+
+#[cfg(not(feature = "scripts"))]
+fn build_design(_: &str) -> Result<fieldcraft_geometry::Design> {
+    Err(fieldcraft_geometry::Error::Unsupported("this build cannot make the sample's geometry".into()).into())
 }
 
 /// Every sample, the default first.

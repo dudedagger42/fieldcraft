@@ -42,6 +42,8 @@ pub mod stitch;
 pub mod virtual_faces;
 
 pub use curves::{Piece, SketchCurve, SketchCurves};
+#[cfg(feature = "host")]
+pub use design::BodyData;
 pub use design::{DESIGN_FORMAT, Design, FeatureError, MAX_DESIGN_BYTES, design_file_limit, is_exchange_file, open_design, open_geometry};
 pub use edges::{EDGE_TOLERANCE, Edge, Vertex};
 pub use features::{BodyFeatures, Curve, FeatureNode, ProfileGeometry, SketchGeometry};

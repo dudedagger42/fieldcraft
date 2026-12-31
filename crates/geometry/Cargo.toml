@@ -11,7 +11,8 @@ workspace = true
 [dependencies]
 fieldcraft-model = { workspace = true }
 solidcraft-geom = { workspace = true }
-solidcraft-kernel = { workspace = true }
+# The real kernel, always: this crate reads the bodies' records, which a build without one has not.
+solidcraft-kernel = { workspace = true, features = ["solidcore"] }
 solidcraft-doc = { workspace = true }
 solidcraft-io = { workspace = true }
 solidcore-record = { workspace = true }
@@ -27,6 +28,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [features]
+default = ["kernel"]
+# SolidCraft's crates with their own defaults (the solidcore kernel, mesh conversion, CADIR). A
+# program that already builds them leaves this out and chooses their features itself.
+kernel = ["solidcraft-kernel/default", "solidcraft-doc/default", "solidcraft-io/default"]
+# For a program that embeds FieldCraft: a design from a model it has already evaluated
+# (`Design::from_evaluated`), and bodies as plain data for another process (`BodyData`).
+host = []
 # Build designs from SolidCraft command scripts (`script_design`): the test corpus and tooling.
 # Off by default; the library itself only opens designs.
 scripts = ["dep:solidcraft-engine", "dep:solidcraft-engine-app"]
