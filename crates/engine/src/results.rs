@@ -324,6 +324,9 @@ pub struct GridResult {
     /// The face (its index in [`Self::faces`]) of every point, in the order of the points: that
     /// of the first triangle that has it (a point on an edge between faces lies on several).
     pub point_face: Vec<Option<u32>>,
+    /// The face (its index in [`Self::faces`]) of every triangle of [`Self::display`], in order. A
+    /// triangle's own face: the points of a small one can all lie on edges, and belong to others.
+    pub tri_face: Vec<u32>,
     /// The faces of the bodies.
     pub faces: Vec<GridFace>,
     /// The reaction of every supported face.

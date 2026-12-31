@@ -68,6 +68,7 @@ fn square(step: &str) -> GridResult {
         result,
         display,
         point_face: vec![Some(0), Some(0), Some(0), Some(1)],
+        tri_face: vec![0, 1],
         faces: vec![GridFace { body: 0, name: "Top".into() }, GridFace { body: 0, name: "Side".into() }],
         reactions: vec![
             FaceReaction { body: "Block".into(), face: "Top".into(), force: [-1.0, 0.0, 0.0] },
@@ -84,6 +85,7 @@ fn pair(step: &str) -> GridResult {
     g.bodies.push("Lid".into());
     g.faces.push(GridFace { body: 1, name: "Top".into() });
     g.point_face = vec![Some(0), Some(0), Some(0), Some(2)];
+    g.tri_face = vec![0, 2];
     g.reactions = vec![
         FaceReaction { body: "Block".into(), face: "Top".into(), force: [-1.0, 0.0, 0.0] },
         FaceReaction { body: "Lid".into(), face: "Top".into(), force: [-2.0, 0.0, 0.0] },
@@ -117,6 +119,7 @@ fn apart(step: &str) -> GridResult {
         [r.von_mises.clone(), r.von_mises.clone()].concat(),
     );
     g.point_face.extend([Some(2); 4]);
+    g.tri_face.extend([2; 2]);
     g
 }
 

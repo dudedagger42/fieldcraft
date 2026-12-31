@@ -508,6 +508,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         result,
         display,
         point_face: solved.point_faces,
+        tri_face: solved.sampled.tri_face,
         faces,
         reactions: face_reactions,
     };

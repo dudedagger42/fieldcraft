@@ -149,6 +149,14 @@ fn a_grid_solve_keeps_its_result_on_the_surface() {
     }
     assert!(samples > 100 && grid.point_face.len() == samples, "{samples}");
     assert_eq!(grid.faces.len(), 6);
+    // Every triangle names its own face: on a block, those of one face look one way.
+    assert_eq!(grid.tri_face.len(), grid.display.tris.len());
+    let mut way = vec![None; grid.faces.len()];
+    for (t, face) in grid.display.tris.iter().zip(&grid.tri_face) {
+        let first = *way[*face as usize].get_or_insert(t.normal);
+        assert!(first.dot(t.normal) > 1.0 - 1e-9, "{t:?}");
+    }
+    assert!(way.iter().all(Option::is_some), "{way:?}");
     // Every point is in the block, with the uniform stress.
     assert!(grid.result.von_mises.iter().all(|v| v.is_finite()));
     s.execute("results.contour", &json!({"step": "Pull", "field": "stress_xx"})).unwrap();
