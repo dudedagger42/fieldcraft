@@ -767,7 +767,7 @@ impl crate::Shape {
             let mut placed: Vec<Placed> = Vec::with_capacity(record.edges.len());
             let mut by_end: std::collections::BTreeMap<[i64; 3], Vec<usize>> = std::collections::BTreeMap::new();
             for be in &record.edges {
-                let curve = be.nurbs.clone().unwrap_or_else(|| be.curve.clone());
+                let curve = be.nurbs.as_ref().map_or_else(|| be.curve.clone(), |c| RecordCurve::clone(c));
                 let [t0, t1] = be.interval;
                 let (Some(a), Some(b), Some(m)) = (
                     solidcraft_kernel::curves::curve_point(&curve, t0),

@@ -185,6 +185,9 @@ fn reason(r: &mid::Reason) -> (&'static str, Option<f64>) {
         mid::Reason::Unchecked { .. } => ("unchecked", None),
         mid::Reason::NoFacingFace => ("no_facing_face", None),
         mid::Reason::Rim { .. } => ("rim", None),
+        // Said of the face rather than left out: a reason not known here may be a gap.
+        #[allow(unreachable_patterns, reason = "SolidCraft 0.72 has no other reason")]
+        _ => ("other", None),
     }
 }
 

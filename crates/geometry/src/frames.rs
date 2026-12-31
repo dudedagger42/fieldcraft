@@ -557,6 +557,16 @@ fn section_of(
                 None,
             );
         }
+        // A section imported from a file, in SolidCraft versions that have it.
+        #[allow(unreachable_patterns, reason = "SolidCraft 0.72 has no other profile")]
+        _ => {
+            return (
+                None,
+                "a custom profile".into(),
+                Some("a profile imported from a file needs the section solver's shear areas (#1306)".into()),
+                None,
+            );
+        }
     };
     let p = match spec.resolve(|_, e, k| Document::eval_in(vals, e, k)) {
         Ok(p) => p,

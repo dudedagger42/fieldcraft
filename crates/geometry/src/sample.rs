@@ -1,9 +1,10 @@
 //! Sample SolidCraft designs built in code: test parts whose recipe is this source, so no design
 //! file is committed (docs/adr/0001-libraries.md, test geometry).
 
+use serde_json::json;
 use solidcore_record::Vec2;
 use solidcraft_doc::sketch::{ConstraintKind, Sketch};
-use solidcraft_doc::{Direction, Document, Extent, ExtrudeConvention, FeatureKind, Operation, PlaneRef, ProfileSel};
+use solidcraft_doc::{Document, Extent, FeatureKind, Operation, PlaneRef, ProfileSel};
 
 use crate::{Error, Result};
 
@@ -39,50 +40,19 @@ fn failed(e: impl std::fmt::Display) -> Error {
     Error::Failed(format!("sample design: {e}"))
 }
 
-fn extrude(sketch: u64, distance: &str, operation: Operation) -> FeatureKind {
-    FeatureKind::Extrude {
+fn extrude(sketch: u64, distance: &str, operation: Operation) -> Result<FeatureKind> {
+    // Read as a design's file has it: what is not named is off, whatever SolidCraft adds to it.
+    // One-sided, so both conventions agree; the total is what SolidCraft gives a new extrude.
+    let extent: Extent = serde_json::from_value(json!({"distance": distance, "convention": "total_distance"})).map_err(failed)?;
+    Ok(FeatureKind::Extrude {
         sketch: sketch.into(),
         profiles: ProfileSel::All,
-        extent: Extent {
-            distance: distance.into(),
-            // What SolidCraft gives a new extrude; one-sided, so both conventions agree.
-            convention: ExtrudeConvention::TotalDistance,
-            direction: Direction::Positive,
-            distance2: None,
-            start_offset: None,
-            symmetric_offset: false,
-            through_all: false,
-            through_all_to_corner: false,
-            through_all_by_direction: false,
-            second_follows_first: false,
-            taper: None,
-            taper2: None,
-            corner: None,
-            to: None,
-            to_offset: None,
-            from: None,
-            through_all2: false,
-            to2: None,
-            to_offset2: None,
-            from_level: false,
-            pick_clamped: false,
-            from_curved_level: false,
-            to_body_apart: false,
-            // Picks no object to end at or start from, so no other component's placement.
-            picked_placements: Vec::new(),
-            one_sided_direction: None,
-            to_ref: None,
-            from_ref: None,
-            to2_ref: None,
-            extend_to_face: false,
-            to_snapped_face: false,
-            to_next: false,
-        },
+        extent,
         operation,
         targets: vec![],
         target_features: Vec::new(),
         thin: None,
-    }
+    })
 }
 
 fn sketch_on_xy(doc: &mut Document, sketch: Sketch, name: &str) -> Result<u64> {
@@ -117,7 +87,7 @@ pub fn plate_design(p: &Plate) -> Result<Vec<u8>> {
     let depth = doc.new_model_param(&format!("{} mm", p.depth), "mm").map_err(failed)?;
     sk.add_constraint(ConstraintKind::Length { l: l1, value: p.depth }, Some(depth)).map_err(failed)?;
     let outline = sketch_on_xy(&mut doc, sk, "Outline")?;
-    doc.add_feature(extrude(outline, "thickness", Operation::NewBody), Some("Plate")).map_err(failed)?;
+    doc.add_feature(extrude(outline, "thickness", Operation::NewBody)?, Some("Plate")).map_err(failed)?;
 
     let (c, r) = (p.depth / 2.0, p.hole_diameter / 2.0);
     // Past the top face, so the cut never ends on it.
@@ -133,13 +103,13 @@ pub fn plate_design(p: &Plate) -> Result<Vec<u8>> {
             sk.add_arc(Vec2::new(c, c), from, to, [Some(centre), Some(a), Some(b)], None).map_err(failed)?;
             sk.add_line_pts(b, a, None).map_err(failed)?;
             let half = sketch_on_xy(&mut doc, sk, &format!("Hole sketch {}", k + 1))?;
-            doc.add_feature(extrude(half, through, Operation::Cut), Some(&format!("Hole {}", k + 1))).map_err(failed)?;
+            doc.add_feature(extrude(half, through, Operation::Cut)?, Some(&format!("Hole {}", k + 1))).map_err(failed)?;
         }
     } else {
         let mut sk = Sketch::new();
         sk.add_circle(Vec2::new(c, c), r, None, None).map_err(failed)?;
         let hole = sketch_on_xy(&mut doc, sk, "Hole sketch")?;
-        doc.add_feature(extrude(hole, through, Operation::Cut), Some("Hole")).map_err(failed)?;
+        doc.add_feature(extrude(hole, through, Operation::Cut)?, Some("Hole")).map_err(failed)?;
     }
 
     solidcraft_io::write_design_container(&doc).map_err(failed)
